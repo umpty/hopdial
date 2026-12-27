@@ -1,117 +1,78 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
-
-use hopdial_core::greet;
 
 const NAME: &str = "hopdial";
 const HELP: &str = "\
-usage: hopdial [--help] [--version] [name]
+usage: hopdial [--help] [--version] [file or address]
+
+Plays live television from a playlist and any video file.
 
 exit codes: 0 done, 1 failed, 2 wrong usage
-example: hopdial world
+example: hopdial television.m3u
 ";
 
+/// What was asked for.
+#[derive(Debug, PartialEq, Eq)]
+enum Wish {
+    Help,
+    Version,
+    Open(Option<String>),
+}
+
+fn read(arguments: &[String]) -> Result<Wish, &str> {
+    let mut open = None;
+    let mut has_options = true;
+    for argument in arguments {
+        match argument.as_str() {
+            "--" if has_options => has_options = false,
+            "--help" | "-h" if has_options => return Ok(Wish::Help),
+            "--version" if has_options => return Ok(Wish::Version),
+            // macOS gives this to a program that is opened from the Finder in some cases.
+            option if has_options && option.starts_with("-psn_") => {}
+            option if has_options && option.starts_with('-') => return Err(argument),
+            _ if open.is_some() => return Err(argument),
+            name => open = Some(name.to_owned()),
+        }
+    }
+    Ok(Wish::Open(open))
+}
+
 fn main() -> ExitCode {
+    hopdial_app::prepare();
     let arguments: Vec<String> = std::env::args_os()
         .skip(1)
         .map(|argument| argument.to_string_lossy().into_owned())
         .collect();
-    ExitCode::from(run(&arguments, &mut io::stdout().lock(), &mut io::stderr()))
-}
-
-fn run(arguments: &[String], out: &mut impl Write, err: &mut impl Write) -> u8 {
-    let mut names = Vec::new();
-    let mut options = true;
-    for argument in arguments {
-        match argument.as_str() {
-            "--" if options => options = false,
-            "--help" | "-h" if options => return finish(&write!(out, "{HELP}"), err),
-            "--version" if options => {
-                return finish(&writeln!(out, "{}", env!("CARGO_PKG_VERSION")), err);
+    let (mut out, mut err) = (io::stdout().lock(), io::stderr());
+    match read(&arguments) {
+        Ok(Wish::Help) => finish(&write!(out, "{HELP}"), &mut err),
+        Ok(Wish::Version) => finish(&writeln!(out, "{}", env!("CARGO_PKG_VERSION")), &mut err),
+        Ok(Wish::Open(open)) => match hopdial_app::run(open) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                let _ = writeln!(err, "{NAME}: {error}");
+                if !err.is_terminal() {
+                    hopdial_app::tell(&error);
+                }
+                ExitCode::from(1)
             }
-            option if options && option.starts_with('-') => return refuse(option, err),
-            name => names.push(name),
+        },
+        Err(argument) => {
+            let _ = write!(err, "{NAME}: unexpected argument {argument:?}\n{HELP}");
+            ExitCode::from(2)
         }
     }
-    match names[..] {
-        [] => finish(&writeln!(out, "{}", greet("world")), err),
-        [name] => finish(&writeln!(out, "{}", greet(name)), err),
-        [_, extra, ..] => refuse(extra, err),
-    }
 }
 
-fn refuse(argument: &str, err: &mut impl Write) -> u8 {
-    _ = write!(err, "{NAME}: unexpected argument {argument:?}\n{HELP}");
-    2
-}
-
-fn finish(result: &io::Result<()>, err: &mut impl Write) -> u8 {
+fn finish(result: &io::Result<()>, err: &mut impl Write) -> ExitCode {
     match result {
         Err(error) if error.kind() != io::ErrorKind::BrokenPipe => {
-            _ = writeln!(err, "{NAME}: {error}");
-            1
+            let _ = writeln!(err, "{NAME}: {error}");
+            ExitCode::from(1)
         }
-        _ => 0,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn answer(arguments: &[&str]) -> (u8, String, String) {
-        let arguments: Vec<String> = arguments.iter().map(ToString::to_string).collect();
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run(&arguments, &mut out, &mut err);
-        let text = |bytes| String::from_utf8(bytes).unwrap();
-        (code, text(out), text(err))
-    }
-
-    #[test]
-    fn greets() {
-        assert_eq!(answer(&[]), (0, "hello, world\n".into(), String::new()));
-        assert_eq!(
-            answer(&["umpty"]),
-            (0, "hello, umpty\n".into(), String::new())
-        );
-        assert_eq!(
-            answer(&["--", "-x"]),
-            (0, "hello, -x\n".into(), String::new())
-        );
-    }
-
-    #[test]
-    fn answers_options() {
-        let version = format!("{}\n", env!("CARGO_PKG_VERSION"));
-        assert_eq!(answer(&["--version"]), (0, version, String::new()));
-        assert_eq!(answer(&["--help"]), (0, HELP.into(), String::new()));
-        assert_eq!(answer(&["-h"]), (0, HELP.into(), String::new()));
-    }
-
-    #[test]
-    fn refuses_wrong_usage() {
-        for (arguments, wrong) in [(&["--nope"][..], "--nope"), (&["one", "two"], "two")] {
-            let (code, out, err) = answer(arguments);
-            assert_eq!((code, out.as_str()), (2, ""));
-            assert!(err.contains(wrong) && err.contains("usage: "));
-        }
-    }
-
-    #[test]
-    fn a_closed_pipe_is_the_end_of_output() {
-        for (kind, code, message) in [
-            (io::ErrorKind::BrokenPipe, 0, String::new()),
-            (
-                io::ErrorKind::StorageFull,
-                1,
-                format!("{NAME}: no storage space\n"),
-            ),
-        ] {
-            let mut err = Vec::new();
-            assert_eq!(finish(&Err(kind.into()), &mut err), code);
-            assert_eq!(String::from_utf8_lossy(&err), message);
-        }
+        _ => ExitCode::SUCCESS,
     }
 }

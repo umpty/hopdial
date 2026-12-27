@@ -1,0 +1,4 @@
+libmpv2
+libegl1
+libgl1-mesa-dri
+mesa-vulkan-drivers

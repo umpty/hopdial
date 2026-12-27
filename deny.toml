@@ -3,8 +3,12 @@ all-features = true
 
 [advisories]
 yanked = "deny"
+ignore = [
+    { id = "RUSTSEC-2026-0724", reason = "2026-12-28: accesskit_unix and keepawake wait for zbus 6. It cuts hopdial off from the bus of the desktop and gives nothing away. Playing goes on, which crates/hopdial-app/src/awake/tests.rs shows." },
+]
 
 [licenses]
+private = { ignore = true }
 unused-allowed-license = "allow"
 allow = [
     "0BSD",

@@ -1,0 +1,61 @@
+name: engine
+
+on:
+  push:
+    branches: [main]
+    paths: [engine/macos.sh, engine/sources.txt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    outputs:
+      recipe: ${{ steps.recipe.outputs.recipe }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: recipe
+        run: echo "recipe=$(engine/recipe.sh)" >> "$GITHUB_OUTPUT"
+      - run: command -v nasm || brew install nasm
+      - run: engine/macos.sh "$RUNNER_TEMP/engine" arm64 x86_64
+      - run: |
+          mkdir out
+          cp "$RUNNER_TEMP/engine/libmpv.2.dylib" out/
+          tar -cf out/sources.tar -C "$RUNNER_TEMP/engine" sources -C "$GITHUB_WORKSPACE" engine
+          cd out && shasum -a 256 ./* | sed 's|\./||' > checksums.txt && cat checksums.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine
+          path: out/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine
+          path: out
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: out/*
+      - run: |
+          gh release view "engine-$RECIPE" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create "engine-$RECIPE" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+              --latest=false --title "Engine $RECIPE" --notes "libmpv for macOS, built from the sources in sources.tar. It is part of the packages of hopdial, not a program."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECIPE: ${{ needs.build.outputs.recipe }}

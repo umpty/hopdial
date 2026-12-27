@@ -1,0 +1,25 @@
+[package]
+name = "hopdial-net"
+description = "Every connection that hopdial makes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+bytes.workspace = true
+getrandom.workspace = true
+hopdial-core.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+hopdial-lab.workspace = true
+
+[lints]
+workspace = true
