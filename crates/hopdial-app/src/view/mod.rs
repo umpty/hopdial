@@ -78,6 +78,7 @@ impl Look {
             place
         };
         dialogs::draw(ui, self, model);
+        model.pictures.tick(ui.ctx());
         place
     }
 

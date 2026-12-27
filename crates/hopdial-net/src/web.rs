@@ -196,12 +196,13 @@ impl Web {
 
     /// Waits until something that is not a stream may be fetched from a host. What it gives ends when a stream needs
     /// the place.
-    pub(crate) async fn turn(&self, origin: &str) -> CancellationToken {
-        let is_strict = self
-            .strict
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(origin);
+    pub(crate) async fn turn(&self, origin: &str, is_patient: bool) -> CancellationToken {
+        let is_strict = is_patient
+            || self
+                .strict
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .contains(origin);
         if is_strict {
             let mut stream = self.stream.subscribe();
             let _ = stream

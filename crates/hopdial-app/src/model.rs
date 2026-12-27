@@ -13,11 +13,13 @@ use hopdial_core::playlist::{Entry, Kind, Playlist};
 use hopdial_core::session::{Action, Fault, Phase, Session};
 use hopdial_core::state::{Key, Place, Source, State};
 use hopdial_core::text;
+use hopdial_keys::{Motion, Press, Scene};
 use hopdial_net::{Net, Reach, Wish};
 
 use crate::deck::{Deck, News, Reel, Status};
 use crate::files::{Files, StateProblem};
 use crate::load::{Loaded, Loader, OpenGuide};
+use crate::pictures::Pictures;
 
 /// Someone who changes channels faster than this has not arrived yet.
 const HURRY: f64 = 0.2;
@@ -143,6 +145,7 @@ pub(crate) struct Model {
     tell: Sender<Message>,
     messages: Receiver<Message>,
     wake: Arc<dyn Fn() + Send + Sync>,
+    pub(crate) pictures: Pictures,
     start: Instant,
 }
 
@@ -187,7 +190,9 @@ impl Model {
                 false,
             ),
         };
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
         let mut model = Self {
+            pictures: Pictures::new(Arc::clone(&net), files.clone(), Arc::clone(&wake)),
             shelves: Vec::new(),
             view: if state.favourites.is_empty() {
                 View::All(Kind::Live)
@@ -220,7 +225,7 @@ impl Model {
             refreshed: 0.0,
             tell,
             messages,
-            wake: Arc::new(wake),
+            wake,
             start: Instant::now(),
             state,
         };
@@ -392,6 +397,27 @@ impl Model {
             .as_ref()?
             .keys
             .get(spot.entry as usize)
+    }
+
+    /// The picture of an entry, once it is there.
+    pub(crate) fn picture(&mut self, spot: Spot) -> Option<(egui::TextureId, egui::Vec2)> {
+        let shelf = self.shelves.get(spot.shelf)?;
+        let entry = shelf
+            .loaded
+            .as_ref()?
+            .list
+            .entries
+            .get(spot.entry as usize)?;
+        let address = entry.logo.clone()?;
+        let number = shelf.number;
+        let source = self
+            .state
+            .sources
+            .iter()
+            .find(|source| source.number == number)?;
+        let loader = self.loader(source);
+        self.pictures
+            .get(number, &address, || loader.reach(&address))
     }
 
     pub(crate) fn show(&mut self, view: View) {
@@ -903,6 +929,58 @@ impl Model {
             self.session.pause(self.is_paused, self.clock());
         } else if matches!(self.phase(), Phase::Failed(_) | Phase::Finished) {
             self.again();
+        }
+    }
+
+    /// Does what a key of the keyboard or a headset asks for. The window itself is not known here.
+    pub(crate) fn press(&mut self, press: Press) {
+        let is_moving = !self.is_paused
+            && matches!(
+                self.phase(),
+                Phase::Opening | Phase::Playing | Phase::Waiting | Phase::Returning(_)
+            );
+        match press {
+            // After a stop there is nothing to go on with but the last one.
+            Press::Play | Press::Toggle if self.playing.is_none() => self.back(),
+            Press::Toggle => self.toggle_pause(),
+            Press::Play if !is_moving => self.toggle_pause(),
+            Press::Pause if is_moving => self.toggle_pause(),
+            Press::Stop => self.stop(),
+            Press::Next => self.hop(1),
+            Press::Previous => self.hop(-1),
+            Press::Seek(to) => self.seek(to),
+            Press::SeekBy(by) => self.seek_by(by),
+            Press::Play | Press::Pause | Press::Raise | Press::Quit => {}
+        }
+    }
+
+    /// What other programs may show of what plays.
+    pub(crate) fn scene(&mut self) -> Scene {
+        let Some(playing) = &self.playing else {
+            return Scene::default();
+        };
+        let (title, spot) = (playing.title.clone(), playing.spot);
+        let detail = match (&playing.past, spot) {
+            (Some(past), _) => past.title.clone(),
+            (None, Some(spot)) if playing.kind == Kind::Live => self
+                .lines(spot, now())
+                .now
+                .map_or_default(|shown| shown.title),
+            _ => String::new(),
+        };
+        let has_stopped = matches!(self.phase(), Phase::Failed(_) | Phase::Finished);
+        let (position, length) = self.position();
+        Scene {
+            title,
+            detail,
+            // The key to play tries again what has stopped, so it is not gone.
+            motion: if self.is_paused || has_stopped {
+                Motion::Paused
+            } else {
+                Motion::Playing
+            },
+            position,
+            length: if self.is_live() { 0.0 } else { length },
         }
     }
 

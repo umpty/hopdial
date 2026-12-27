@@ -110,6 +110,25 @@ impl Files {
     }
 }
 
+impl Files {
+    /// Removes the oldest files of the cache that have `part` in their name, when there are more than `most`.
+    pub(crate) fn keep_newest(&self, part: &str, most: usize) {
+        let mut files: Vec<_> = fs::read_dir(&self.cache)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|file| file.file_name().to_string_lossy().contains(part))
+            .filter_map(|file| Some((file.metadata().ok()?.modified().ok()?, file.path())))
+            .collect();
+        if files.len() > most {
+            files.sort_unstable();
+            for (_, path) in &files[..files.len() - most] {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+}
+
 fn private(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true).read(true);

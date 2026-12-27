@@ -171,7 +171,8 @@ pub(crate) fn list(lab: &Lab) -> String {
     ] {
         _ = write!(
             text,
-            "#EXTINF:-1 tvg-id=\"{guide}\" group-title=\"{group}\" catchup=\"shift\" catchup-days=\"3\",{name}\n{}\n",
+            "#EXTINF:-1 tvg-id=\"{guide}\" tvg-logo=\"{}\" group-title=\"{group}\" catchup=\"shift\" catchup-days=\"3\",{name}\n{}\n",
+            lab.address(&format!("/logo/{guide}.png")),
             lab.address(&format!("/live/user/word/{guide}{name}").replace(' ', "_"))
         );
     }
@@ -634,4 +635,46 @@ fn a_change_is_written_although_nobody_touches_the_window() {
     }
     assert!(start.elapsed() < Duration::from_secs(4));
     assert!(stand.model.rest() > 10.0, "it rests when all is written");
+}
+
+#[test]
+fn obeys_the_keys_of_the_system() {
+    use hopdial_keys::{Motion, Press};
+    let mut stand = Stand::new();
+    stand.add_list();
+    assert_eq!(stand.model.scene().motion, Motion::Stopped);
+    stand.play(0);
+    let scene = stand.model.scene();
+    assert_eq!(
+        (&*scene.title, scene.motion),
+        ("NL: One HD", Motion::Playing)
+    );
+    assert!(!scene.detail.is_empty(), "what is on now");
+    assert!(scene.length.abs() < 0.1, "live has no end");
+    for (press, motion) in [
+        (Press::Play, Motion::Playing),
+        (Press::Pause, Motion::Paused),
+        (Press::Pause, Motion::Paused),
+        (Press::Play, Motion::Playing),
+        (Press::Toggle, Motion::Paused),
+        (Press::Toggle, Motion::Playing),
+        (Press::Stop, Motion::Stopped),
+        (Press::Pause, Motion::Stopped),
+        (Press::Play, Motion::Playing),
+    ] {
+        stand.model.press(press);
+        assert_eq!(stand.model.scene().motion, motion, "{press:?}");
+    }
+    stand.model.press(Press::Next);
+    assert_eq!(stand.model.scene().title, "NL: Two HD");
+    stand.model.press(Press::Previous);
+    assert_eq!(stand.model.scene().title, "NL: One HD");
+    stand.model.play_address(
+        hopdial_core::address::Address::new("http://tv.example/user/word/1.ts").unwrap(),
+    );
+    let scene = format!("{:?}", stand.model.scene());
+    assert!(
+        !scene.contains("word") && !scene.contains("http"),
+        "{scene}"
+    );
 }

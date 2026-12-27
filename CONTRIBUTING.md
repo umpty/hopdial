@@ -43,4 +43,4 @@ echo "$(engine/recipe.sh) <checksum of libmpv.2.dylib>" > engine/macos.sha256
 
 - The licence is the LGPL 2.1 or later, so `LICENSE` and `deny.toml` belong to the project. The reason is in [the decision about the engine](docs/decisions/0002-engine.md).
 - `.github/shipped.sh` belongs to the project, because the packages hold a font and an engine that are no crates.
-- `hopdial-engine` calls libmpv and OpenGL and is the only crate with `unsafe`. Its tests run against the real library.
+- `hopdial-engine` calls libmpv and OpenGL, and `hopdial-keys` the media controls of macOS and Windows. They are the only crates with `unsafe`. The tests of the engine run against the real library.

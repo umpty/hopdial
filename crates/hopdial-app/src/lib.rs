@@ -7,6 +7,7 @@ mod deck;
 mod files;
 mod load;
 mod model;
+mod pictures;
 mod theme;
 mod view;
 mod window;

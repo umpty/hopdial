@@ -30,6 +30,17 @@ pub(crate) fn ring(ui: &Ui, place: Rect, response: &Response, colours: &Colours)
 }
 
 /// A button with a symbol. Its name is for the pointer that rests on it and for screen readers.
+/// A picture as large as it fits into a tile, in its own proportions.
+pub(crate) fn picture(ui: &Ui, tile: Rect, (texture, size): (egui::TextureId, Vec2)) {
+    let inner = tile.shrink(space::TINY / 2.0);
+    let place = Rect::from_center_size(
+        tile.center(),
+        size * (inner.width() / size.x).min(inner.height() / size.y),
+    );
+    let whole = Rect::from_min_max(egui::Pos2::ZERO, pos2(1.0, 1.0));
+    ui.painter().image(texture, place, whole, Color32::WHITE);
+}
+
 pub(crate) fn symbol(
     ui: &mut Ui,
     icon: Icon,

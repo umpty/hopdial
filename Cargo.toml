@@ -27,8 +27,14 @@ egui_kittest = { version = "0.38", features = ["wgpu"] }
 flate2 = "1.1"
 getrandom = "0.4"
 hopdial-app = { path = "crates/hopdial-app" }
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 rfd = "0.18"
+hopdial-keys = { path = "crates/hopdial-keys" }
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-media-player = "0.3"
+windows = { version = "0.62", features = ["Foundation", "Media", "Win32_Foundation", "Win32_System_WinRT"] }
 hopdial-lab = { path = "crates/hopdial-lab" }
 hopdial-net = { path = "crates/hopdial-net" }
 jiff = "1.1"

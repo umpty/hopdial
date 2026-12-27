@@ -86,6 +86,7 @@ impl Loader {
             headers: None,
             reach: self.reach(address),
             largest,
+            is_patient: false,
         };
         let part = path.with_extension("new");
         let mut last = String::new();
@@ -232,6 +233,7 @@ impl Loader {
             headers: None,
             reach: self.reach(address),
             largest: 16 * 1024 * 1024,
+            is_patient: false,
         };
         let mut bytes = Vec::new();
         self.web

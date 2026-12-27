@@ -1,9 +1,11 @@
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui;
 use hopdial_engine::{Library, Screen};
+use hopdial_keys::{Keys, Press};
 use hopdial_net::Net;
-use raw_window_handle::HasDisplayHandle;
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use crate::awake::Awake;
 use crate::deck::{Engine, Post};
@@ -20,6 +22,8 @@ struct Window {
     title: String,
     is_whole: bool,
     awake: Awake,
+    keys: Option<Keys>,
+    presses: Receiver<Press>,
 }
 
 /// Opens the window and stays until it is closed. `open` is a file, a list or an address to begin with.
@@ -122,6 +126,15 @@ impl Window {
             wake(&context.egui_ctx),
         )
         .map_err(|error| error.to_string())?;
+        let (tell, presses) = channel();
+        let keys = {
+            let wake = wake(&context.egui_ctx);
+            let window = context.window_handle().ok().map(|window| window.as_raw());
+            Keys::new(window, move |press| {
+                let _ = tell.send(press);
+                wake();
+            })
+        };
         let mut model = Model::new(net, files, Box::new(engine), wake(&context.egui_ctx));
         if let Some(open) = open {
             open_named(&mut model, &open);
@@ -134,13 +147,25 @@ impl Window {
             title: String::new(),
             is_whole: false,
             awake: Awake::new(),
+            keys,
+            presses,
         })
     }
 }
 
 impl eframe::App for Window {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        while let Ok(press) = self.presses.try_recv() {
+            match press {
+                Press::Raise => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus),
+                Press::Quit => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
+                press => self.model.press(press),
+            }
+        }
         self.model.tick();
+        if let Some(keys) = &mut self.keys {
+            keys.show(self.model.scene());
+        }
         // The person can also leave the full screen with what the system has for that.
         let is_whole = ui.input(|input| input.viewport().fullscreen.unwrap_or(false));
         if self.is_whole && !is_whole && self.look.shape == Shape::Whole {
