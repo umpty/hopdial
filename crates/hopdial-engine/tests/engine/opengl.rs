@@ -19,11 +19,11 @@ type Context = system::context::PossiblyCurrentContext;
 
 fn display() -> Display {
     let device = system::device::Device::query_devices()
-        .unwrap()
+        .expect("the tests need EGL")
         .next()
         .expect("the tests need EGL");
     // SAFETY: a device lives as long as the program.
-    unsafe { Display::with_device(&device, None) }.unwrap()
+    unsafe { Display::with_device(&device, None) }.expect("the tests need EGL")
 }
 
 /// A context without a window, which is current as long as it lives.
@@ -33,13 +33,16 @@ fn context(display: &Display) -> Context {
         .build();
     // SAFETY: there is no window that the configuration would have to fit.
     let config = unsafe { display.find_configs(template) }
-        .unwrap()
+        .expect("the tests need EGL")
         .next()
         .expect("there is a configuration");
     let attributes = ContextAttributesBuilder::new().build(None);
     // SAFETY: as above.
-    let context = unsafe { display.create_context(&config, &attributes) }.unwrap();
-    context.make_current_surfaceless().unwrap()
+    let context =
+        unsafe { display.create_context(&config, &attributes) }.expect("the tests need EGL");
+    context
+        .make_current_surfaceless()
+        .expect("the tests need EGL")
 }
 
 #[test]
@@ -88,7 +91,7 @@ fn draws_into_a_texture_between_the_drawings_of_the_interface() {
 fn middle(gl: &glow::Context, texture: glow::Texture) -> u8 {
     // SAFETY: the context is current, and the texture belongs to it.
     unsafe {
-        let framebuffer = gl.create_framebuffer().unwrap();
+        let framebuffer = gl.create_framebuffer().expect("the context is current");
         gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
         gl.framebuffer_texture_2d(
             glow::FRAMEBUFFER,
