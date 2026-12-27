@@ -81,6 +81,12 @@ impl Post {
     }
 }
 
+/// Seconds that wait in memory while something live plays. A provider begins each connection some seconds ahead, so with
+/// every break more would wait, and the picture would fall behind what is live.
+const AHEAD: &str = "30";
+/// The same without a limit in time. That in bytes stays.
+const FAR_AHEAD: &str = "3600";
+
 /// The real one.
 pub(crate) struct Engine {
     player: Player,
@@ -110,7 +116,8 @@ const OPTIONS: [(&str, &str); 23] = [
     ("demuxer-max-back-bytes", HISTORY),
     // What was played would otherwise also take the room of what comes.
     ("demuxer-donate-buffer", "no"),
-    ("demuxer-readahead-secs", "60"),
+    // The engine takes the larger one of this and `cache-secs`, which is set for each thing that is opened.
+    ("demuxer-readahead-secs", "1"),
     ("cache-pause-initial", "no"),
     ("cache-pause-wait", "1"),
     ("demuxer-lavf-analyzeduration", "1"),
@@ -226,6 +233,7 @@ impl Deck for Engine {
             "demuxer-max-back-bytes",
             if is_live { "1MiB" } else { HISTORY },
         );
+        self.set("cache-secs", if is_live { AHEAD } else { FAR_AHEAD });
         let (address, allowed, may_name) = match reel {
             Reel::Web(wish) => {
                 let (number, address) = self.net.relay().open(wish.clone());
@@ -258,6 +266,10 @@ impl Deck for Engine {
     }
 
     fn pause(&mut self, is_paused: bool) {
+        if is_paused {
+            // Whoever pauses wants to go on from here.
+            self.set("cache-secs", FAR_AHEAD);
+        }
         self.set("pause", if is_paused { "yes" } else { "no" });
     }
 

@@ -199,3 +199,27 @@ fn a_film_never_leads_the_engine_elsewhere() {
         assert!(!asked.iter().any(|line| line.contains("secret")), "{name}");
     }
 }
+
+/// A provider begins each connection ahead of time. That must not add up.
+#[test]
+fn breaks_do_not_move_the_picture_away_from_live() {
+    let mut set = Set::new();
+    set.lab.plays(media::LIVE, media::SECONDS);
+    set.lab.stream("/live/1", Behaviour::Cut(0.3));
+    set.open("/live/1", true, 0.0);
+    set.hears(&News::Started);
+    // A smaller limit than the real one, because that takes a minute to reach.
+    assert_eq!(set.engine.player.number("cache-secs"), Some(30.0));
+    set.engine.set("cache-secs", "3");
+    let start = Instant::now();
+    let mut most: f64 = 0.0;
+    set.until("it broke off many times", |engine| {
+        engine.news();
+        most = most.max(engine.status().ahead);
+        start.elapsed() > Duration::from_secs(12)
+    });
+    assert!(set.lab.asked().len() > 8, "{}", set.lab.asked().len());
+    assert!(most > 1.0 && most < 6.0, "{most}");
+    set.engine.pause(true);
+    assert_eq!(set.engine.player.number("cache-secs"), Some(3600.0));
+}
