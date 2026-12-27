@@ -1,7 +1,7 @@
 #![expect(unsafe_code, reason = "loads a library and names the functions in it")]
 
 use std::ffi::{CStr, c_char, c_int, c_ulong, c_void};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The oldest interface that has everything that is used here: that of mpv 0.35.
 const OLDEST: (c_ulong, c_ulong) = (2, 0);
@@ -131,7 +131,7 @@ impl Library {
         Err(failure.unwrap_or(LoadError::Missing))
     }
 
-    fn open(place: &std::path::Path) -> Result<Self, LoadError> {
+    fn open(place: &Path) -> Result<Self, LoadError> {
         // SAFETY: libmpv does nothing when it is loaded that asks something of the program.
         let library = unsafe { libloading::Library::new(place) }?;
         // SAFETY: the function takes nothing and gives a number in every version there is.
@@ -160,6 +160,16 @@ impl Library {
     }
 }
 
+/// Where the packages have the library: next to the program, or where macOS and Linux have it.
+fn beside(program: &Path, name: &str) -> Vec<PathBuf> {
+    let Some(folder) = program.parent() else {
+        return Vec::new();
+    };
+    ["", "../Frameworks", "../lib/hopdial"]
+        .map(|way| folder.join(way).join(name))
+        .into()
+}
+
 /// Whether the system has one of these libraries, for something else that loads it later and has no way to say that it
 /// is missing.
 pub fn is_installed(names: &[&str]) -> bool {
@@ -173,31 +183,53 @@ fn places() -> Vec<PathBuf> {
     if let Some(place) = std::env::var_os("HOPDIAL_LIBMPV") {
         return vec![place.into()];
     }
-    let mut places = Vec::new();
-    let names: &[&str] = if cfg!(windows) {
-        &["libmpv-2.dll"]
+    let name = if cfg!(windows) {
+        "libmpv-2.dll"
     } else if cfg!(target_os = "macos") {
-        &["libmpv.2.dylib"]
+        "libmpv.2.dylib"
     } else {
-        &["libmpv.so.2"]
+        "libmpv.so.2"
     };
-    if let Some(folder) = std::env::current_exe()
-        .ok()
-        .and_then(|program| program.canonicalize().ok())
-    {
-        for up in ["../", "../../Frameworks/", "../../lib/hopdial/"] {
-            places.extend(names.iter().map(|name| folder.join(up).join(name)));
-        }
-    }
+    let mut places = std::env::current_exe()
+        .and_then(|program| program.canonicalize())
+        .map_or_default(|program| beside(&program, name));
     // On Windows a bare name is also looked for in the current folder, which anybody can fill.
     if !cfg!(windows) {
-        places.extend(names.iter().map(PathBuf::from));
+        places.push(name.into());
         if cfg!(target_os = "macos") {
             places.extend(
                 ["/opt/homebrew/lib", "/usr/local/lib"]
-                    .map(|folder| PathBuf::from(folder).join(names[0])),
+                    .map(|folder| PathBuf::from(folder).join(name)),
             );
         }
     }
     places
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_library_of_a_package() {
+        let root = std::env::temp_dir().join(format!("hopdial-package-{}", std::process::id()));
+        for (way, library) in [
+            ("bin", "bin"),
+            ("MacOS", "Frameworks"),
+            ("bin", "lib/hopdial"),
+        ] {
+            let (program, library) = (root.join(way), root.join(library));
+            std::fs::create_dir_all(&program).unwrap();
+            std::fs::create_dir_all(&library).unwrap();
+            let program = program.join("hopdial");
+            std::fs::write(&program, "").unwrap();
+            std::fs::write(library.join("engine"), "").unwrap();
+            // Asked of the disk, because a way through a file is one on Windows alone.
+            let found = beside(&program, "engine")
+                .iter()
+                .any(|place| place.is_file());
+            std::fs::remove_dir_all(&root).unwrap();
+            assert!(found, "{way}");
+        }
+    }
 }
