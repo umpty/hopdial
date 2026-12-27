@@ -1,0 +1,26 @@
+[package]
+name = "hopdial-engine"
+description = "Safe use of libmpv in hopdial"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+glow.workspace = true
+libloading.workspace = true
+raw-window-handle.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+hopdial-core.workspace = true
+hopdial-lab.workspace = true
+hopdial-net.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+glutin.workspace = true
+
+[lints]
+workspace = true

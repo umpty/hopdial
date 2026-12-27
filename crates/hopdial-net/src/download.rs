@@ -1,0 +1,94 @@
+use std::io::Write;
+use std::sync::Arc;
+
+use hopdial_core::address::Address;
+use hopdial_core::playlist::Headers;
+use hopdial_core::session::Fault;
+
+use crate::web::{Ask, Reach, Web, fault};
+
+/// Something that is fetched whole: a list, a guide, a picture.
+#[derive(Debug, Clone)]
+pub struct Download {
+    /// Where it is.
+    pub address: Address,
+    /// What the provider wants to be told.
+    pub headers: Option<Arc<Headers>>,
+    /// Where it may lead.
+    pub reach: Reach,
+    /// The most bytes it may have.
+    pub largest: u64,
+}
+
+/// Why something was not fetched.
+#[derive(Debug, thiserror::Error)]
+pub enum DownloadError {
+    /// The provider or the connection did not give it.
+    #[error("{0}")]
+    Fault(Fault),
+    /// It has more bytes than it may have.
+    #[error("Too large")]
+    TooLarge,
+    /// A stream from the same provider needed the connection.
+    #[error("Waits for the stream")]
+    Displaced,
+    /// It could not be written.
+    #[error("Cannot be stored: {0}")]
+    Storage(std::io::Error),
+}
+
+impl Web {
+    /// Fetches something and writes it to `into`. `progress` gets the bytes so far. A stream from a provider that
+    /// allows one connection goes first: then this ends with [`DownloadError::Displaced`] and can be tried again.
+    pub async fn download(
+        &self,
+        what: &Download,
+        into: &mut (dyn Write + Send),
+        mut progress: impl FnMut(u64) + Send,
+    ) -> Result<u64, DownloadError> {
+        let origin = what.address.origin();
+        let stop = self.turn(&origin).await;
+        let result = tokio::select! {
+            () = stop.cancelled() => Err(DownloadError::Displaced),
+            result = self.copy(what, into, &mut progress) => result,
+        };
+        self.finished(&stop);
+        result
+    }
+
+    async fn copy(
+        &self,
+        what: &Download,
+        into: &mut (dyn Write + Send),
+        progress: &mut (dyn FnMut(u64) + Send),
+    ) -> Result<u64, DownloadError> {
+        let ask = Ask {
+            address: &what.address,
+            headers: what.headers.as_deref(),
+            range: None,
+            reach: what.reach,
+            is_stream: false,
+        };
+        let (mut response, _) = self.get(&ask).await.map_err(DownloadError::Fault)?;
+        if response
+            .content_length()
+            .is_some_and(|length| length > what.largest)
+        {
+            return Err(DownloadError::TooLarge);
+        }
+        let mut length = 0;
+        while let Some(piece) = response
+            .chunk()
+            .await
+            .map_err(|error| DownloadError::Fault(fault(&error)))?
+        {
+            length += piece.len() as u64;
+            if length > what.largest {
+                return Err(DownloadError::TooLarge);
+            }
+            into.write_all(&piece).map_err(DownloadError::Storage)?;
+            progress(length);
+        }
+        Ok(length)
+    }
+}

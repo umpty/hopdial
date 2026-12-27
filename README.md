@@ -2,13 +2,13 @@
 
 # hopdial
 
-Plays live television from a playlist and any video file.
+Plays live television from a playlist and any video file, on Linux, macOS and Windows.
 
 Not released yet.
 
 ## Install and update
 
-Linux and macOS:
+Linux. It needs libmpv, which is `libmpv2` on Debian and Ubuntu, `mpv-libs` on Fedora and `mpv` on Arch:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/umpty/install/main/install.sh | sh -s -- hopdial
@@ -20,13 +20,59 @@ Windows:
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/umpty/install/main/install.ps1))) -Name hopdial
 ```
 
-Run the same command again to update. With Homebrew: `brew install umpty/tap/hopdial` and `brew upgrade`.
+macOS 15 or newer: open the disk image of the [latest release](https://github.com/umpty/hopdial/releases/latest) and drag Hopdial to Applications. It is not signed with an Apple certificate, so macOS refuses the first start: open System Settings, Privacy & Security, and click Open Anyway.
+
+To update, do the same again. Lists, favourites and everything that was watched stay.
 
 ## Usage
 
 ```sh
-hopdial
+hopdial television.m3u
 ```
+
+Or start it and click Add a list. A list is
+
+- an address or a file of the M3U form. The guide that it names comes along.
+- a login: a server, a name and a password. An address such as `http://tv.example/get.php?username=...` is taken for the login that it holds, which also gives films, series and what was on earlier.
+
+hopdial has no channels and names no providers.
+
+Any video can be opened too: drop it on the window, or name it as above.
+
+### Keys
+
+| Key | |
+|---|---|
+| Letters | Search, in every list. Accents do not matter |
+| Up, down, return | Choose and play |
+| Page up, page down | The channel before or after, at once |
+| Backspace | The channel before this one |
+| Space | Pause |
+| Left, right | 10 seconds back or on, in what has an end |
+| Escape | End the search, the full screen or the small window |
+| F11, or Ctrl and return | Full screen. Up and down bring the list |
+| Ctrl J | A small window that stays on top |
+| Ctrl D | Favourite |
+| Ctrl U | Sound off and on |
+| Ctrl up, Ctrl down | Louder, quieter |
+| Ctrl L | Add a list |
+| Ctrl O | Open a file |
+| Ctrl R | Fetch lists again |
+
+With the keyboard of a Mac it is Command in place of Ctrl.
+
+### What to know
+
+- **One connection.** There is never more than one connection for streams, because many providers allow one and block who opens two.
+- **A stream that breaks off comes back by itself**, and what is in the buffer plays on meanwhile.
+- **What was on earlier** is in the guide below the picture, with a clock beside it, as far back as the provider keeps it. Click to play it from the start.
+- **What does not play:** channels with an address other than `http` or `https`, such as `udp` or `rtmp`, streams of the DASH form, and what a provider protects. Lists says how many entries were left out.
+- **Small window.** Under Wayland a program cannot keep a window on top by itself. macOS does not show it over the full screen of another program.
+- A list from the internet cannot lead to an address in your own network. A list from a file can.
+
+## Configuration
+
+There is none beyond what the window has. The settings, with your logins, are in a file that only you can read: `~/.local/share/hopdial`, `~/Library/Application Support/hopdial` or `%APPDATA%\hopdial`. `HOPDIAL_LIBMPV` names another libmpv to use.
 
 ## Development
 
@@ -38,4 +84,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE)
+[LGPL 2.1 or later](LICENSE). The packages for macOS and Windows hold libmpv under the same licence. It is a file of its own that can be replaced, and [engine](engine) says what it is made from.

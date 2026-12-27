@@ -1,15 +1,17 @@
+//! Everything hopdial decides without touching a network, a file or a screen.
+
 #![forbid(unsafe_code)]
 
-pub fn greet(name: &str) -> String {
-    format!("hello, {name}")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn greets() {
-        assert_eq!(greet("world"), "hello, world");
-    }
-}
+pub mod address;
+pub mod catchup;
+pub mod guide;
+pub mod hls;
+pub mod login;
+pub mod playlist;
+pub mod search;
+pub mod session;
+pub mod sniff;
+pub mod state;
+pub mod text;
+pub mod transport;
+pub mod xmltv;

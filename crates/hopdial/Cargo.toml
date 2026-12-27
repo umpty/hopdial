@@ -9,7 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-hopdial-core.workspace = true
+hopdial-app.workspace = true
 
 [lints]
 workspace = true
