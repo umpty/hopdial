@@ -70,8 +70,11 @@ jobs:
         with:
           name: hopdial-windows-x86_64
           path: dist/*-x86_64.zip
-      # The workers have no video card. A user has one, so this is not in the package.
-      - run: |
+      # The workers have no video card. A user has one, so this is not in the package. By itself Mesa takes Direct3D 12
+      # here, which ends the program at the first picture.
+      - env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
           curl -fsSL --retry 5 -o mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z
           echo "c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08  mesa.7z" | sha256sum --check
           7z x dist/hopdial-v0.0.0-windows-x86_64.zip -oplayer > /dev/null
