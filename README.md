@@ -8,7 +8,7 @@ Not released yet.
 
 ## Install and update
 
-Linux. It needs libmpv, which is `libmpv2` on Debian and Ubuntu, `mpv-libs` on Fedora and `mpv` on Arch:
+Linux. It needs libmpv and libxkbcommon-x11, which are `libmpv2 libxkbcommon-x11-0` on Debian and Ubuntu, `mpv-libs libxkbcommon-x11` on Fedora and `mpv libxkbcommon-x11` on Arch:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/umpty/install/main/install.sh | sh -s -- hopdial

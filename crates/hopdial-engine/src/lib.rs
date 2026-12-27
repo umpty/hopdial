@@ -8,7 +8,7 @@ mod player;
 mod render;
 mod screen;
 
-pub use library::{Library, LoadError, prepare};
+pub use library::{Library, LoadError, is_installed, prepare};
 pub use player::{End, Event, Player, PlayerError};
 pub use render::{Frame, Lookup, Renderer, Target};
 pub use screen::Screen;

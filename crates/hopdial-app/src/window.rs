@@ -25,6 +25,9 @@ struct Window {
 /// Opens the window and stays until it is closed. `open` is a file, a list or an address to begin with.
 pub fn run(open: Option<String>) -> Result<(), String> {
     let library = Arc::new(Library::load().map_err(|error| missing(&error.to_string()))?);
+    if cfg!(target_os = "linux") {
+        look_for_a_screen()?;
+    }
     let files = Files::of_the_system().ok_or("There is no home folder to keep anything in")?;
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Glow,
@@ -46,6 +49,21 @@ pub fn run(open: Option<String>) -> Result<(), String> {
         Box::new(move |context| Ok(Box::new(Window::new(context, library, files, open)?))),
     )
     .map_err(|error| error.to_string())
+}
+
+/// What the window would only find out with a panic.
+fn look_for_a_screen() -> Result<(), String> {
+    let has = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    if has("WAYLAND_DISPLAY") || has("WAYLAND_SOCKET") {
+        return Ok(());
+    }
+    if !has("DISPLAY") {
+        return Err("There is no screen to open a window on".to_owned());
+    }
+    if !hopdial_engine::is_installed(&["libxkbcommon-x11.so.0", "libxkbcommon-x11.so"]) {
+        return Err("libxkbcommon-x11 is not installed. Install libxkbcommon-x11-0 (Debian, Ubuntu) or libxkbcommon-x11 (Fedora, Arch)".to_owned());
+    }
+    Ok(())
 }
 
 /// Shows why the program does not start, to somebody who did not start it from a terminal.
@@ -158,12 +176,7 @@ impl eframe::App for Window {
         }
         self.awake
             .want(self.model.is_busy() && !self.model.is_paused);
-        if self.model.is_busy() {
-            ui.ctx().request_repaint_after_secs(0.25);
-        } else {
-            // The guide moves on by itself.
-            ui.ctx().request_repaint_after_secs(30.0);
-        }
+        ui.ctx().request_repaint_after_secs(self.model.rest());
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {

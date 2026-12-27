@@ -98,11 +98,11 @@ impl Web {
                 .user_agent(OWN_NAME)
         };
         Ok(Self {
-            anywhere: builder().build().map_err(io::Error::other)?,
+            anywhere: builder().build().map_err(|error| cause(&error))?,
             internet: builder()
                 .dns_resolver(Arc::new(InternetOnly))
                 .build()
-                .map_err(io::Error::other)?,
+                .map_err(|error| cause(&error))?,
             stream: watch::Sender::new(None),
             strict: Mutex::default(),
             background: Mutex::default(),
@@ -225,6 +225,15 @@ impl Web {
             .unwrap_or_else(PoisonError::into_inner)
             .retain(|(_, stop)| !stop.is_cancelled());
     }
+}
+
+/// Why a client cannot be made. The error itself only says that. What it stems from tells what is missing.
+fn cause(error: &reqwest::Error) -> io::Error {
+    let mut deepest: &dyn Error = error;
+    while let Some(source) = deepest.source() {
+        deepest = source;
+    }
+    io::Error::other(deepest.to_string())
 }
 
 /// What a failed request means. The error itself holds the address, so nothing of its text is ever used.

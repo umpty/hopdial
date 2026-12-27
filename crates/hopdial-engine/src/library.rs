@@ -160,6 +160,15 @@ impl Library {
     }
 }
 
+/// Whether the system has one of these libraries, for something else that loads it later and has no way to say that it
+/// is missing.
+pub fn is_installed(names: &[&str]) -> bool {
+    names.iter().any(|name| {
+        // SAFETY: only libraries of the system are named here, which do nothing when they are loaded.
+        unsafe { libloading::Library::new(*name) }.is_ok()
+    })
+}
+
 fn places() -> Vec<PathBuf> {
     if let Some(place) = std::env::var_os("HOPDIAL_LIBMPV") {
         return vec![place.into()];
