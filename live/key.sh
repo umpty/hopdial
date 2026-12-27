@@ -14,10 +14,5 @@ case "$(uname -s)" in
       }' > /dev/null
     ;;
   Linux) dbus-send --session --type=method_call --dest=org.mpris.MediaPlayer2.hopdial /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player.PlayPause ;;
-  *)
-    powershell -NoProfile -Command '
-      Add-Type -Namespace Live -Name Keys -MemberDefinition "[DllImport(\"user32.dll\")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);"
-      [Live.Keys]::keybd_event(0xB3, 0, 0, [UIntPtr]::Zero)
-      [Live.Keys]::keybd_event(0xB3, 0, 2, [UIntPtr]::Zero)'
-    ;;
+  *) powershell -NoProfile -File live/key.ps1 ;;
 esac

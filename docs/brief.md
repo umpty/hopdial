@@ -80,5 +80,7 @@ In [architecture.md](architecture.md#threats).
 - The tests pass on Linux, macOS and Windows, with the real engine.
 - The packages of all three systems start on a clean worker and play a stream.
 - 50,000 channels and 300 MB of guide stay inside the budgets.
-- A stream with breaks plays for a night in the same memory.
-- A person used it for an evening in place of another player.
+- A stream with a thousand breaks plays in the same memory.
+- Media keys pause and go on on all three systems, pressed by a program.
+
+What only a real device can show is not part of this: decoding and drawing on many video cards, headsets, and an evening in front of it.

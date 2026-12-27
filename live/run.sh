@@ -32,7 +32,7 @@ shot() {
 usage() {
   case "$(uname -s)" in
     Darwin | Linux) ps -o rss=,time= -p "$player" ;;
-    *) powershell -NoProfile -Command "\$p = Get-Process hopdial; [string][int](\$p.WorkingSet64 / 1024) + ' ' + [int]\$p.CPU + 's'" ;;
+    *) powershell -NoProfile -Command "\$p = Get-Process hopdial; [string][int](\$p.WorkingSet64 / 1024) + ' ' + [math]::Round(\$p.CPU, 1) + 's'" ;;
   esac
 }
 
