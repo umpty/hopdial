@@ -27,6 +27,7 @@ It talks to nobody else. There is no update check and no telemetry.
 - The interface thread owns the model, the player and the texture. It never waits for the network or for a list.
 - Two threads of tokio serve every connection. Reading a large list or guide happens there too, marked as blocking.
 - The engine has threads of its own. It wakes the interface thread through a callback that only asks for a new picture.
+- A thread of its own asks the system to keep the display on. On Linux that goes over D-Bus, where an answer can stay away.
 - Results come back to the interface thread over a channel, and are taken before each time the screen is drawn.
 
 ## Data
@@ -60,8 +61,8 @@ Lists, guides and streams come from strangers.
 | The login of a provider | Addresses in lists, answers, redirects | From a list to the screen, the engine and messages | It shows in a title, a message, a log or a report of a crash | An address is a type that prints its host and nothing else. Errors of the network never pass on their text. The engine gets an address of the relay. Nothing is logged |
 | The login of a provider | `state.json`, the cache | From the disk to other users | Another user reads it | Files and folders are for the owner only |
 | Devices in the network at home | Addresses in lists, redirects, names that resolve to a local address | From the internet to the local network | A list makes the player call a router or a camera | What a list from the internet names, and where a redirect leads, may not be a local address. That is checked on the address that is connected to |
-| The machine | Lists, guides, JSON, HLS playlists | From bytes to values | Sizes without end, broken encodings, wrong structure | Written in Rust without `unsafe`, with a limit on every size, and tested with random input |
-| The machine | Streams and files | From bytes to the engine, which is written in C | A fault in a decoder is used to run code | Only known kinds of streams are passed on. The engine may not open files or addresses that a stream names, reads no settings or scripts, and can only connect to the relay. It is not kept apart from the program: a fault in it has the rights of the program |
+| The machine | Lists, guides, JSON, HLS playlists | From bytes to values | Sizes without end, broken encodings, wrong structure | Written in Rust without `unsafe`, with a limit on every size and on every count, and tested with random input |
+| The machine | Streams and files | From bytes to the engine, which is written in C | A fault in a decoder is used to run code | Only known kinds of streams are passed on. A stream that names others is written anew with addresses of the relay, or refused, and the engine opens no file that a stream names. It reads no settings and no scripts. It is not kept apart from the program: a fault in it has the rights of the program |
 | The stream | The relay on this machine | From other programs to the relay | Another program takes the stream | It listens on this machine only, on a port that changes, behind 128 random bits |
 | The account | Two connections at once | From the player to the provider | The provider blocks the account | One place for a connection |
 
@@ -79,7 +80,7 @@ The reference machine is an Apple M4 Max with macOS 27.
 | Search in 50,000 names | 5 milliseconds | `cargo bench -p hopdial-core` |
 | Reading a guide of 300 MB | 5 seconds, and 150 MB of memory | `cargo bench -p hopdial-core` |
 | Change of channel, on a provider on this machine | The first picture 1 second after the key, with a key picture each second | The live test |
-| Memory while a channel plays | The same after a night as after ten minutes, within 10 percent | `soak` in the tests of the engine |
+| Memory while a channel plays | The same after a night as after ten minutes, within 10 percent | `live.yml` started by hand, which plays for 5 hours on Linux |
 | Processor while nothing plays | Nothing | The live test |
 
 ## Design tokens
