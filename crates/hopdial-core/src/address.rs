@@ -190,7 +190,7 @@ mod tests {
         ] {
             assert!(text.contains("tv.example"));
             for secret in ["user", "word", "name", "pass", "abc"] {
-                assert!(!text.contains(secret), "{secret} in {text}");
+                assert!(!text.contains(secret));
             }
         }
         assert_eq!(address.origin(), "tv.example:8080");

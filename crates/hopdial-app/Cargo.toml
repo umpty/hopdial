@@ -27,5 +27,8 @@ egui_system_font_provider.workspace = true
 hopdial-lab.workspace = true
 image.workspace = true
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+zbus.workspace = true
+
 [lints]
 workspace = true

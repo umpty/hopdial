@@ -20,7 +20,7 @@ Windows:
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/umpty/install/main/install.ps1))) -Name hopdial
 ```
 
-macOS 15 or newer: open the disk image of the [latest release](https://github.com/umpty/hopdial/releases/latest) and drag Hopdial to Applications. It is not signed with an Apple certificate, so macOS refuses the first start: open System Settings, Privacy & Security, and click Open Anyway.
+macOS 15 or newer: open the disk image of the [latest release](https://github.com/umpty/hopdial/releases/latest) and drag hopdial to Applications. It is not signed with an Apple certificate, so macOS refuses the first start: open System Settings, Privacy & Security, and click Open Anyway.
 
 To update, do the same again. Lists, favourites and everything that was watched stay.
 

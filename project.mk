@@ -1,6 +1,6 @@
 # Reason in CONTRIBUTING.md.
 UNCOVERED := hopdial-app.src.window\.rs$$
-app := Hopdial
+app := hopdial
 binary := hopdial
 ENGINE := target/engine
 SYSTEM := $(shell uname -s)

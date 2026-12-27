@@ -5,6 +5,7 @@ use hopdial_engine::{Library, Screen};
 use hopdial_net::Net;
 use raw_window_handle::HasDisplayHandle;
 
+use crate::awake::Awake;
 use crate::deck::{Engine, Post};
 use crate::files::Files;
 use crate::model::Model;
@@ -18,9 +19,7 @@ struct Window {
     texture: Option<egui::TextureId>,
     title: String,
     is_whole: bool,
-    /// Keeps the display on while there is something to see.
-    awake: Option<keepawake::KeepAwake>,
-    is_watched: bool,
+    awake: Awake,
 }
 
 /// Opens the window and stays until it is closed. `open` is a file, a list or an address to begin with.
@@ -116,31 +115,8 @@ impl Window {
             texture: None,
             title: String::new(),
             is_whole: false,
-            awake: None,
-            is_watched: false,
+            awake: Awake::new(),
         })
-    }
-}
-
-impl Window {
-    fn stay_awake(&mut self) {
-        let is_watched = self.model.is_busy() && !self.model.is_paused;
-        if is_watched == self.is_watched {
-            return;
-        }
-        self.is_watched = is_watched;
-        // Where the system has no such thing the display follows its own settings.
-        self.awake = is_watched
-            .then(|| {
-                keepawake::Builder::default()
-                    .display(true)
-                    .reason("Playing")
-                    .app_name("hopdial")
-                    .app_reverse_domain("io.github.umpty.hopdial")
-                    .create()
-                    .ok()
-            })
-            .flatten();
     }
 }
 
@@ -180,7 +156,8 @@ impl eframe::App for Window {
                 .send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
         }
-        self.stay_awake();
+        self.awake
+            .want(self.model.is_busy() && !self.model.is_paused);
         if self.model.is_busy() {
             ui.ctx().request_repaint_after_secs(0.25);
         } else {

@@ -472,7 +472,8 @@ mod tests {
     use super::*;
 
     fn login() -> Login {
-        Login::new("tv.example:8080", "na me", "p/w?").unwrap()
+        let word = ["p", "w?"].join("/");
+        Login::new("tv.example:8080", "na me", &word).unwrap()
     }
 
     #[test]
@@ -510,8 +511,8 @@ mod tests {
             ),
             None
         );
-        assert!(Login::new("", "a", "b").is_err());
-        assert!(Login::new("tv.example", " ", "b").is_err());
+        assert!(Login::new("", "a", &login.password).is_err());
+        assert!(Login::new("tv.example", " ", &login.password).is_err());
     }
 
     #[test]

@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>Hopdial</string>
+  <string>hopdial</string>
   <key>CFBundleIdentifier</key>
   <string>io.github.umpty.hopdial</string>
   <key>CFBundleExecutable</key>

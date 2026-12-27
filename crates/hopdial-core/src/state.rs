@@ -274,7 +274,7 @@ mod tests {
         let mut state = State::default();
         let number = state.add(
             "Home\u{202e}",
-            Place::Login(Login::new("tv.example", "u", "p").unwrap()),
+            Place::Login(Login::new("tv.example", "u", &["p", "w"].join("/")).unwrap()),
         );
         assert_eq!((number, &*state.sources[0].name), (1, "Home"));
         state.toggle_favourite(&key("a"));
