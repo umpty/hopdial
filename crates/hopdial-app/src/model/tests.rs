@@ -47,6 +47,9 @@ pub(crate) struct Script {
     pub(crate) closed: usize,
     pub(crate) seeks: Vec<f64>,
     pub(crate) sound: (u8, bool),
+    pub(crate) pauses: Vec<bool>,
+    pub(crate) sounds: Vec<i64>,
+    pub(crate) subtitles: Vec<Option<i64>>,
     pub(crate) news: Vec<News>,
     pub(crate) status: Status,
 }
@@ -62,15 +65,21 @@ impl Deck for Dummy {
     fn close(&mut self) {
         self.0.borrow_mut().closed += 1;
     }
-    fn pause(&mut self, _: bool) {}
+    fn pause(&mut self, is_paused: bool) {
+        self.0.borrow_mut().pauses.push(is_paused);
+    }
     fn seek(&mut self, to: f64) {
         self.0.borrow_mut().seeks.push(to);
     }
     fn volume(&mut self, volume: u8, is_muted: bool) {
         self.0.borrow_mut().sound = (volume, is_muted);
     }
-    fn choose_sound(&mut self, _: i64) {}
-    fn choose_subtitles(&mut self, _: Option<i64>) {}
+    fn choose_sound(&mut self, track: i64) {
+        self.0.borrow_mut().sounds.push(track);
+    }
+    fn choose_subtitles(&mut self, track: Option<i64>) {
+        self.0.borrow_mut().subtitles.push(track);
+    }
     fn news(&mut self) -> Vec<News> {
         std::mem::take(&mut self.0.borrow_mut().news)
     }
@@ -427,45 +436,50 @@ fn plays_what_was_on_earlier() {
     assert!(!wish.is_live);
 }
 
-#[test]
-fn a_login_gives_channels_films_and_series() {
-    let mut stand = Stand::new();
+/// Lets the provider answer as one with a login does.
+pub(crate) fn answers_to_a_login(stand: &Stand) {
     let ask = |action: &str| format!("/player_api.php?username=user&password=word{action}");
     let file = |stand: &Stand, action: &str, answer: &str| {
         stand.lab.file(&ask(action), answer.as_bytes().to_vec());
     };
     file(
-        &stand,
+        stand,
         "",
         r#"{"user_info":{"auth":1,"status":"Active","max_connections":"1"},"server_info":{"timezone":"Europe/Amsterdam"}}"#,
     );
     file(
-        &stand,
+        stand,
         "&action=get_live_categories",
         r#"[{"category_id":"1","category_name":"News"}]"#,
     );
     file(
-        &stand,
+        stand,
         "&action=get_live_streams",
         r#"[{"name":"One","stream_id":7,"category_id":"1","tv_archive":1}]"#,
     );
-    file(&stand, "&action=get_vod_categories", "[]");
+    file(stand, "&action=get_vod_categories", "[]");
     file(
-        &stand,
+        stand,
         "&action=get_vod_streams",
         r#"[{"name":"Film","stream_id":8,"container_extension":"mkv"}]"#,
     );
-    file(&stand, "&action=get_series_categories", "[]");
+    file(stand, "&action=get_series_categories", "[]");
     file(
-        &stand,
+        stand,
         "&action=get_series",
         r#"[{"name":"The Lamp","series_id":9}]"#,
     );
     file(
-        &stand,
+        stand,
         "&action=get_series_info&series_id=9",
         r#"{"episodes":{"1":[{"id":"10","episode_num":1,"title":"Light","container_extension":"mkv"}]}}"#,
     );
+}
+
+#[test]
+fn a_login_gives_channels_films_and_series() {
+    let mut stand = Stand::new();
+    answers_to_a_login(&stand);
     let pasted = stand
         .lab
         .address("/get.php?username=user&password=word&type=m3u_plus");
@@ -557,4 +571,51 @@ fn a_channel_that_is_gone_from_the_list_plays_on() {
         stand.model.playing.as_ref().unwrap().spot,
         Some(Spot { shelf: 0, entry: 0 })
     );
+}
+
+#[test]
+fn a_provider_that_offers_qualities_is_asked_for_one() {
+    let mut stand = Stand::new();
+    stand.add_list();
+    stand.play(0);
+    let quality = |height| hopdial_core::hls::Quality {
+        height,
+        bandwidth: 1_000_000,
+    };
+    stand
+        .deck
+        .0
+        .borrow_mut()
+        .news
+        .push(News::Qualities(vec![quality(360), quality(1080)], 1));
+    stand.model.tick();
+    let deck = stand.deck.clone();
+    let before = stand_opened(&deck);
+    stand.model.choose_quality(9);
+    stand.model.choose_quality(0);
+    stand.until("it opened again", |_| stand_opened(&deck) == before + 1);
+    let Reel::Web(wish) = stand.deck.0.borrow().opened.last().unwrap().0.clone() else {
+        panic!("not a stream")
+    };
+    assert_eq!(wish.highest, 360);
+}
+
+#[test]
+fn settings_that_cannot_be_used_are_told_and_kept() {
+    let mut stand = Stand::new();
+    stand.add_list();
+    stand.model.finish();
+    let path = stand.folder.path().join("data/state.json");
+    std::fs::write(&path, "{\"version\": 1, \"sou").unwrap();
+    let model = Stand::model(&stand.folder, &stand.deck);
+    assert!(model.notice.as_ref().unwrap().contains("damaged"));
+    assert!(model.shelves.is_empty());
+    drop(model);
+    let newer = "{\"version\": 999999}";
+    std::fs::write(&path, newer).unwrap();
+    let mut model = Stand::model(&stand.folder, &stand.deck);
+    assert!(model.notice.as_ref().unwrap().contains("newer"));
+    model.set_volume(3);
+    model.finish();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
 }

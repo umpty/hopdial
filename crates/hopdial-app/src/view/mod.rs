@@ -6,7 +6,9 @@ mod parts;
 mod sidebar;
 
 use egui::{Key, Modifiers, Rect, Ui, ViewportCommand, WindowLevel, pos2};
+use hopdial_core::address::Address;
 use hopdial_core::session::Phase;
+use hopdial_core::state::Place;
 
 use crate::model::{Model, View};
 use crate::theme::{self, ON_PICTURE, face, size, space};
@@ -375,10 +377,29 @@ pub(crate) fn open_path(model: &mut Model, path: &std::path::Path) {
         .map_or_default(|end| end.to_string_lossy().to_ascii_lowercase());
     if matches!(extension.as_str(), "m3u" | "m3u8") {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
-        model.add("", hopdial_core::state::Place::File(path));
+        model.add("", Place::File(path));
         model.show(View::All(hopdial_core::playlist::Kind::Live));
     } else {
         model.play_file(path);
+    }
+}
+
+/// Opens what was named on the command line. Nothing is remembered of an address.
+pub(crate) fn open_named(model: &mut Model, open: &str) {
+    let path = std::path::Path::new(open);
+    if path.exists() {
+        open_path(model, path);
+        return;
+    }
+    match Address::new(open) {
+        Ok(address) => match crate::model::place(open) {
+            Ok(list @ Place::Login(_)) => model.add("", list),
+            _ if address.extension() == "m3u" => {
+                model.add("", Place::Web(address));
+            }
+            _ => model.play_address(address),
+        },
+        Err(_) => model.notice = Some("There is no such file".to_owned()),
     }
 }
 

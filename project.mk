@@ -1,3 +1,5 @@
+# Reason in CONTRIBUTING.md.
+UNCOVERED := crates/hopdial-app/src/window\.rs$$
 app := Hopdial
 binary := hopdial
 ENGINE := target/engine

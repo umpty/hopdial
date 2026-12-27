@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use eframe::egui;
@@ -8,9 +7,9 @@ use raw_window_handle::HasDisplayHandle;
 
 use crate::deck::{Engine, Post};
 use crate::files::Files;
-use crate::model::{Model, place};
+use crate::model::Model;
 use crate::theme::{self, size};
-use crate::view::{Look, Picture, Shape, open_path};
+use crate::view::{Look, Picture, Shape, open_named};
 
 struct Window {
     model: Model,
@@ -108,7 +107,7 @@ impl Window {
         .map_err(|error| error.to_string())?;
         let mut model = Model::new(net, files, Box::new(engine), wake(&context.egui_ctx));
         if let Some(open) = open {
-            begin(&mut model, &open);
+            open_named(&mut model, &open);
         }
         Ok(Self {
             model,
@@ -142,25 +141,6 @@ impl Window {
                     .ok()
             })
             .flatten();
-    }
-}
-
-/// Opens what was named on the command line. Nothing is remembered of an address.
-fn begin(model: &mut Model, open: &str) {
-    let path = PathBuf::from(open);
-    if path.exists() {
-        open_path(model, &path);
-        return;
-    }
-    match hopdial_core::address::Address::new(open) {
-        Ok(address) => match place(open) {
-            Ok(list @ hopdial_core::state::Place::Login(_)) => model.add("", list),
-            _ if address.extension() == "m3u" => {
-                model.add("", hopdial_core::state::Place::Web(address));
-            }
-            _ => model.play_address(address),
-        },
-        Err(_) => model.notice = Some("There is no such file".to_owned()),
     }
 }
 

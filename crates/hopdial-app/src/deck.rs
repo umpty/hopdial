@@ -131,7 +131,7 @@ impl Engine {
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, PlayerError> {
         let mut options = OPTIONS.to_vec();
-        if std::env::var_os("HOPDIAL_SILENT").is_some() {
+        if cfg!(test) || std::env::var_os("HOPDIAL_SILENT").is_some() {
             options.push(("ao", "null"));
         }
         let player = Player::new(library, &options, wake)?;
@@ -334,3 +334,6 @@ impl Deck for Engine {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

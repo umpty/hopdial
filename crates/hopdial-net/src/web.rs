@@ -257,3 +257,19 @@ pub(crate) fn fault(error: &reqwest::Error) -> Fault {
         Fault::Stopped
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_name_that_leads_home_is_refused() {
+        let web = Web::new().unwrap();
+        let ask = |client: &Client| client.get("http://localhost:1/").send();
+        assert_eq!(fault(&ask(&web.internet).await.unwrap_err()), Fault::Local);
+        assert_eq!(
+            fault(&ask(&web.anywhere).await.unwrap_err()),
+            Fault::Unreachable
+        );
+    }
+}
