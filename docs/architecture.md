@@ -78,7 +78,8 @@ The reference machine is an Apple M4 Max with macOS 27.
 |---|---|---|
 | Reading a list of 50,000 channels | 0.2 seconds | `cargo bench -p hopdial-core` |
 | Search in 50,000 names | 5 milliseconds | `cargo bench -p hopdial-core` |
-| Reading a guide of 300 MB | 5 seconds, and 150 MB of memory | `cargo bench -p hopdial-core` |
+| Reading a guide of 300 MB | 5 seconds | `cargo bench -p hopdial-core` |
+| Memory of the program at its highest, with 50,000 channels while it takes in that guide | 300 MB. 240 MB on 2026-12-28 in a container with Ubuntu 24.04 | By hand |
 | Change of channel, on a provider on this machine | The first picture 1 second after the key, with a key picture each second | The live test |
 | Memory while a channel plays | The same after a night as after ten minutes, within 10 percent | `live.yml` started by hand, which plays for 5 hours on Linux |
 | Processor while nothing plays | Nothing | The live test |
