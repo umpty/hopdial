@@ -357,6 +357,7 @@ fn fetches_no_more_than_was_allowed() {
             headers: None,
             reach: Reach::Anywhere,
             largest,
+            is_patient: false,
         };
         let mut bytes = Vec::new();
         net.wait(web.download(&what, &mut bytes, |_| ()))
@@ -371,4 +372,32 @@ fn fetches_no_more_than_was_allowed() {
         download("/nothing", 1),
         Err(DownloadError::Fault(Fault::Gone(404)))
     ));
+}
+
+#[test]
+fn a_picture_waits_until_the_stream_has_ended() {
+    let lab = lab();
+    lab.stream("/live/1", Behaviour::Fine);
+    lab.file("/logo.png", b"a picture".to_vec());
+    let (net, _reports) = net();
+    let (_, address) = net.relay().open(wish(&lab.address("/live/1"), true));
+    let (_, _, mut stream) = ask(&address, None);
+    stream.read_exact(&mut [0; 1880]).unwrap();
+    let what = Download {
+        address: Address::new(&lab.address("/logo.png")).unwrap(),
+        headers: None,
+        reach: Reach::Anywhere,
+        largest: 1000,
+        is_patient: true,
+    };
+    let web = net.web();
+    let picture = net.spawn(async move {
+        let mut bytes = Vec::new();
+        web.download(&what, &mut bytes, |_| ()).await.map(|_| bytes)
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(lab.asked().len(), 1, "only the stream");
+    net.relay().close();
+    drop(stream);
+    assert_eq!(net.wait(picture).unwrap().unwrap(), b"a picture");
 }

@@ -5,9 +5,11 @@
 hopdial talks to:
 
 - the providers whose lists were added: their lists, guides and streams, over HTTP and HTTPS,
+- the places where those lists say that pictures of channels are,
 - files that a person opens,
 - libmpv, which reads, decodes and draws,
-- the window system, the sound output and the video chip, through libmpv and eframe.
+- the window system, the sound output and the video chip, through libmpv and eframe,
+- what the system has for media keys, which is told the name of what plays.
 
 It talks to nobody else. There is no update check and no telemetry.
 
@@ -17,7 +19,8 @@ It talks to nobody else. There is no update check and no telemetry.
 |---|---|---|
 | `hopdial-core` | Everything that decides and touches nothing: lists, logins, the guide, search, addresses of the past, HLS playlists, the clock of a stream, what happens after a break, what is remembered | Nothing of ours |
 | `hopdial-net` | Every connection: downloads, and the relay that gives streams to the engine | `hopdial-core` |
-| `hopdial-engine` | A safe layer over libmpv and OpenGL. The only crate with `unsafe` | Nothing of ours |
+| `hopdial-engine` | A safe layer over libmpv and OpenGL. With `hopdial-keys` the only one with `unsafe` | Nothing of ours |
+| `hopdial-keys` | Media keys, and what the system shows of what plays | Nothing of ours |
 | `hopdial-app` | The interface, the files, and what holds the rest together | All of the above |
 | `hopdial` | The program: reads its arguments and starts the interface | `hopdial-app` |
 | `hopdial-lab` | Providers that misbehave, for the tests | Nothing of ours |
@@ -36,6 +39,7 @@ It talks to nobody else. There is no update check and no telemetry.
 |---|---|---|
 | Sources with their logins, favourites, what was watched, where films stopped, the volume | `state.json` in the data folder | JSON with a version. A newer version is refused and left alone. A damaged file is put aside under another name |
 | Lists and answers of a login | `<source>-*` in the cache folder | As the provider sent them |
+| Pictures of channels | `<source>-picture-*` in the cache folder | PNG of 64 pixels at most, the newest 5,000 |
 | The guide | `<source>-guide.bin` in the cache folder | An index and the texts, only of channels that are in the list, from 8 days ago to 10 days ahead. Made again when it cannot be read |
 
 The data folder is `$XDG_DATA_HOME/hopdial`, else `~/.local/share/hopdial` on Linux, `~/Library/Application Support/hopdial` on macOS and `%APPDATA%\hopdial` on Windows. The cache folder is `$XDG_CACHE_HOME/hopdial`, else `~/.cache/hopdial`, `~/Library/Caches/hopdial` and `%LOCALAPPDATA%\cache\hopdial`.
@@ -62,6 +66,8 @@ Lists, guides and streams come from strangers.
 | The login of a provider | `state.json`, the cache | From the disk to other users | Another user reads it | Files and folders are for the owner only |
 | Devices in the network at home | Addresses in lists, redirects, names that resolve to a local address | From the internet to the local network | A list makes the player call a router or a camera | What a list from the internet names, and where a redirect leads, may not be a local address. That is checked on the address that is connected to |
 | The machine | Lists, guides, JSON, HLS playlists | From bytes to values | Sizes without end, broken encodings, wrong structure | Written in Rust without `unsafe`, with a limit on every size and on every count, and tested with random input |
+| The machine | Pictures of channels | From bytes to pixels | A small file that unpacks to gigabytes, or that breaks what unpacks it | Unpacked by Rust without `unsafe` of ours, up to 4096 pixels and 80 MB, in a task that may fail |
+| What is watched | Media keys | From the program to others of the same user | An address or a login shows there | Only the name is given, and nothing from outside is opened |
 | The machine | Streams and files | From bytes to the engine, which is written in C | A fault in a decoder is used to run code | Only known kinds of streams are passed on. A stream that names others is written anew with addresses of the relay, or refused, and the engine opens no file that a stream names. It reads no settings and no scripts. It is not kept apart from the program: a fault in it has the rights of the program |
 | The stream | The relay on this machine | From other programs to the relay | Another program takes the stream | It listens on this machine only, on a port that changes, behind 128 random bits |
 | The account | Two connections at once | From the player to the provider | The provider blocks the account | One place for a connection |
@@ -81,7 +87,7 @@ The reference machine is an Apple M4 Max with macOS 27.
 | Reading a guide of 300 MB | 5 seconds | `cargo bench -p hopdial-core` |
 | Memory of the program at its highest, with 50,000 channels while it takes in that guide | 300 MB. 240 MB on 2026-12-28 in a container with Ubuntu 24.04 | By hand |
 | Change of channel, on a provider on this machine | The first picture 1 second after the key, with a key picture each second | The live test |
-| Memory while a channel plays | The same after a night as after ten minutes, within 10 percent | `live.yml` started by hand, which plays for 5 hours on Linux |
+| Memory while a channel plays | The same after a night as after ten minutes, within 10 percent | `live.yml` started by hand, which plays for 40 minutes on Linux with a break every 20 seconds |
 | Processor while nothing plays | Nothing | The live test |
 
 ## Design tokens

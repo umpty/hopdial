@@ -198,6 +198,8 @@ fn row(ui: &mut Ui, look: &mut Look, model: &mut Model, place: usize, spot: Spot
         .rect_filled(tile, radius::CONTROL, colours.raised);
     if is_playing {
         theme::icon(ui.painter(), tile.center(), Icon::Play, colours.accent);
+    } else if let Some(picture) = model.picture(spot) {
+        parts::picture(ui, tile, picture);
     } else {
         let font = face::strong(face::SMALL);
         ui.painter().text(

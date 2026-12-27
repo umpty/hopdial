@@ -58,6 +58,7 @@ Any video can be opened too: drop it on the window, or name it as above.
 | Ctrl L | Add a list |
 | Ctrl O | Open a file |
 | Ctrl R | Fetch lists again |
+| Media keys | Pause, and the channel before or after, also from a headset or while another program is in front |
 
 With the keyboard of a Mac it is Command in place of Ctrl.
 
@@ -68,6 +69,8 @@ With the keyboard of a Mac it is Command in place of Ctrl.
 - **What was on earlier** is in the guide below the picture, with a clock beside it, as far back as the provider keeps it. Click to play it from the start.
 - **What does not play:** channels with an address other than `http` or `https`, such as `udp` or `rtmp`, streams of the DASH form, and what a provider protects. Lists says how many entries were left out.
 - **Small window.** Under Wayland a program cannot keep a window on top by itself. macOS does not show it over the full screen of another program.
+- **Pictures of channels** come from where the list says. Those of the provider itself wait until its stream has ended.
+- **Without a video card** the processor draws everything, which takes a whole core. With one it takes little. That was measured in virtual machines, not on many real ones.
 - A list from the internet cannot lead to an address in your own network. A list from a file can.
 
 ## Configuration

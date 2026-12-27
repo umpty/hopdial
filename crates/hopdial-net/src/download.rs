@@ -18,6 +18,9 @@ pub struct Download {
     pub reach: Reach,
     /// The most bytes it may have.
     pub largest: u64,
+    /// Whether it waits as long as a stream of the same provider is open. Otherwise it waits only when that provider
+    /// refused a stream before.
+    pub is_patient: bool,
 }
 
 /// Why something was not fetched.
@@ -47,7 +50,7 @@ impl Web {
         mut progress: impl FnMut(u64) + Send,
     ) -> Result<u64, DownloadError> {
         let origin = what.address.origin();
-        let stop = self.turn(&origin).await;
+        let stop = self.turn(&origin, what.is_patient).await;
         let result = tokio::select! {
             () = stop.cancelled() => Err(DownloadError::Displaced),
             result = self.copy(what, into, &mut progress) => result,

@@ -1,0 +1,3 @@
+[default.extend-words]
+# A signal of MPRIS has this name.
+seeked = "seeked"

@@ -32,7 +32,7 @@ shot() {
 usage() {
   case "$(uname -s)" in
     Darwin | Linux) ps -o rss=,time= -p "$player" ;;
-    *) powershell -NoProfile -Command "\$p = Get-Process hopdial; [string][int](\$p.WorkingSet64 / 1024) + ' ' + [int]\$p.CPU + 's'" ;;
+    *) powershell -NoProfile -Command "\$p = Get-Process hopdial; [string][int](\$p.WorkingSet64 / 1024) + ' ' + [math]::Round(\$p.CPU, 1) + 's'" ;;
   esac
 }
 
@@ -63,6 +63,35 @@ for part in 1 2 3 4 5 6; do
   echo "after $((part * step)) seconds: $(usage)"
   shot "playing-$part"
 done
+# Seconds of the processor while ten pass.
+busy() {
+  local before after
+  before=$(spent)
+  sleep 10
+  after=$(spent)
+  echo "$((after - before))"
+}
+spent() {
+  case "$(uname -s)" in
+    Darwin | Linux) ps -o time= -p "$player" | awk '{ n = split($1, part, ":"); s = 0; for (i = 1; i <= n; i++) s = s * 60 + part[i]; print int(s) }' ;;
+    *) powershell -NoProfile -Command "[int](Get-Process hopdial).CPU" | tr -d '\r' ;;
+  esac
+}
+playing=$(busy)
+live/key.sh
+sleep 2
+paused=$(busy)
+shot paused
+live/key.sh
+sleep 2
+again=$(busy)
+echo "seconds of the processor in ten: playing $playing, after the key for pause $paused, after the next $again"
+# Without a video card every picture costs a lot, so it shows whether there are any.
+if [ $((paused * 2)) -ge "$playing" ] || [ $((again * 2)) -le "$playing" ]; then
+  echo "the media key was not heard" >&2
+  exit 1
+fi
+
 # The picture is grey, and white for a moment each second. Without a picture that place is black.
 "$tools/bright" "$out"/playing-*.png
 cat "$out/player.txt"
@@ -72,7 +101,7 @@ if [ "$asked" -lt $((seconds / 25 + 1)) ]; then
   echo "it did not come back after the breaks" >&2
   exit 1
 fi
-if grep -v '^http' "$out/provider.txt" | grep -qv 'at once [01], refused 0'; then
+if grep -v '^http' "$out/provider.txt" | grep -v 'at once [01], refused 0'; then
   echo "it had two connections" >&2
   exit 1
 fi

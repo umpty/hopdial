@@ -44,12 +44,21 @@ fn window(stand: Stand, theme: Theme, size: [f32; 2]) -> Harness<'static, Window
 
 fn filled() -> Stand {
     let mut stand = Stand::new();
+    crate::pictures::tests::logos(&stand.lab);
     stand.add_list();
     stand
 }
 
 /// Writes a picture for a person to look at, when `HOPDIAL_PICTURES` names a folder.
 fn picture(harness: &mut Harness<'_, Window>, name: &str) {
+    for _ in 0..200 {
+        if harness.state().stand.model.pictures.is_done() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        harness.run_steps(1);
+    }
+    harness.run_steps(1);
     if let Some(folder) = std::env::var_os("HOPDIAL_PICTURES") {
         let image = harness.render().unwrap();
         image
