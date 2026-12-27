@@ -96,7 +96,10 @@ pub(crate) struct Engine {
     tell: std::sync::mpsc::Sender<PlayerError>,
 }
 
-const OPTIONS: [(&str, &str); 22] = [
+/// What was played stays in memory for a jump back in a film.
+const HISTORY: &str = "48MiB";
+
+const OPTIONS: [(&str, &str); 23] = [
     ("vo", "libmpv"),
     ("idle", "yes"),
     ("hwdec", "auto-safe"),
@@ -104,7 +107,9 @@ const OPTIONS: [(&str, &str); 22] = [
     ("cache", "yes"),
     // What waits in memory is bounded, also over a night or a long pause.
     ("demuxer-max-bytes", "96MiB"),
-    ("demuxer-max-back-bytes", "48MiB"),
+    ("demuxer-max-back-bytes", HISTORY),
+    // What was played would otherwise also take the room of what comes.
+    ("demuxer-donate-buffer", "no"),
     ("demuxer-readahead-secs", "60"),
     ("cache-pause-initial", "no"),
     ("cache-pause-wait", "1"),
@@ -215,6 +220,12 @@ impl Deck for Engine {
         if !self.sees_halves {
             self.set("deinterlace", "no");
         }
+        // Nobody jumps back in what is live.
+        let is_live = matches!(reel, Reel::Web(wish) if wish.is_live);
+        self.set(
+            "demuxer-max-back-bytes",
+            if is_live { "1MiB" } else { HISTORY },
+        );
         let (address, allowed, may_name) = match reel {
             Reel::Web(wish) => {
                 let (number, address) = self.net.relay().open(wish.clone());
