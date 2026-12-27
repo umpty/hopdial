@@ -995,6 +995,18 @@ impl Model {
         ) || self.waiting.is_some()
     }
 
+    /// Seconds until [`Self::tick`] has something to do, also when nobody touches the window.
+    pub(crate) fn rest(&self) -> f32 {
+        if self.is_busy() {
+            0.25
+        } else if self.is_changed && self.can_write {
+            0.5
+        } else {
+            // The guide moves on by itself.
+            30.0
+        }
+    }
+
     /// Takes everything that happened. Called before each time the screen is drawn.
     pub(crate) fn tick(&mut self) {
         let clock = self.clock();

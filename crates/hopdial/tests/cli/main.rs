@@ -52,3 +52,19 @@ fn says_when_there_is_no_engine() {
         "{words}"
     );
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn says_when_there_is_no_screen() {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_hopdial"));
+    command.env("HOPDIAL_SILENT", "1");
+    for name in ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"] {
+        command.env_remove(name);
+    }
+    let failed = command.output().expect("the test is set up right");
+    assert_eq!(failed.status.code(), Some(1));
+    assert_eq!(
+        text(&failed.stderr),
+        "hopdial: There is no screen to open a window on\n"
+    );
+}

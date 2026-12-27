@@ -619,3 +619,19 @@ fn settings_that_cannot_be_used_are_told_and_kept() {
     model.finish();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
 }
+
+#[test]
+fn a_change_is_written_although_nobody_touches_the_window() {
+    let mut stand = Stand::new();
+    stand.add_list();
+    let path = stand.folder.path().join("data/state.json");
+    let start = Instant::now();
+    while !path.exists() {
+        assert!(start.elapsed() < Duration::from_secs(20), "never written");
+        // As the window does it.
+        std::thread::sleep(Duration::from_secs_f32(stand.model.rest()));
+        stand.model.tick();
+    }
+    assert!(start.elapsed() < Duration::from_secs(4));
+    assert!(stand.model.rest() > 10.0, "it rests when all is written");
+}
