@@ -13,7 +13,7 @@ use crate::text;
 /// The most entries that are kept of one list.
 pub const MOST_ENTRIES: usize = 500_000;
 const LONGEST_LINE: usize = 64 * 1024;
-const MOST_GROUPS: usize = 20_000;
+pub(crate) const MOST_GROUPS: usize = 20_000;
 const MOST_GUIDES: usize = 8;
 
 /// What an entry is.

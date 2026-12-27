@@ -4,13 +4,19 @@
 //! field takes whatever comes.
 
 use std::fmt;
+use std::marker::PhantomData;
 
-use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
 use crate::address::{Address, AddressError};
-use crate::playlist::{Builder, Catchup, CatchupKind, Entry, Kind, Playlist};
+use crate::playlist::{
+    Builder, Catchup, CatchupKind, Entry, Kind, MOST_ENTRIES, MOST_GROUPS, Playlist,
+};
 use crate::text;
+
+/// The most parts that are kept of one series.
+const MOST_PARTS: usize = 20_000;
 
 /// A login. Printing it gives the host and nothing else.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -246,6 +252,40 @@ struct Answer {
     server_info: Server,
 }
 
+/// Passes on the elements of a list one by one and keeps none of them, because a server can send any number.
+fn each<'bytes, T: Deserialize<'bytes>>(
+    bytes: &'bytes [u8],
+    most: usize,
+    take: impl FnMut(T),
+) -> Result<(), LoginError> {
+    struct Each<T, F>(usize, F, PhantomData<T>);
+    impl<'de, T: Deserialize<'de>, F: FnMut(T)> Visitor<'de> for Each<T, F> {
+        type Value = ();
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a list")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(mut self, mut values: A) -> Result<(), A::Error> {
+            for _ in 0..self.0 {
+                let Some(value) = values.next_element()? else {
+                    return Ok(());
+                };
+                (self.1)(value);
+            }
+            while values.next_element::<IgnoredAny>()?.is_some() {}
+            Ok(())
+        }
+    }
+    // An empty list is written as an object by some servers.
+    if bytes.trim_ascii() == b"{}" {
+        return Ok(());
+    }
+    let mut reader = serde_json::Deserializer::from_slice(bytes);
+    reader
+        .deserialize_seq(Each(most, take, PhantomData))
+        .and_then(|()| reader.end())
+        .map_err(|_| LoginError::NotAServer)
+}
+
 /// Reads what a server says about an account.
 pub fn account(bytes: &[u8]) -> Result<Account, LoginError> {
     let answer: Answer = serde_json::from_slice(bytes).map_err(|_| LoginError::NotAServer)?;
@@ -276,19 +316,11 @@ struct Group {
 
 /// The groups of a server: their numbers and their names.
 pub fn groups(bytes: &[u8]) -> Result<Vec<(String, String)>, LoginError> {
-    let groups: Vec<Group> = list(bytes)?;
-    Ok(groups
-        .into_iter()
-        .map(|group| (group.category_id.0, text::name(&group.category_name.0)))
-        .collect())
-}
-
-fn list<'bytes, T: Deserialize<'bytes>>(bytes: &'bytes [u8]) -> Result<Vec<T>, LoginError> {
-    // An empty list is written as an object by some servers.
-    if bytes.trim_ascii() == b"{}" {
-        return Ok(Vec::new());
-    }
-    serde_json::from_slice(bytes).map_err(|_| LoginError::NotAServer)
+    let mut groups = Vec::new();
+    each(bytes, MOST_GROUPS, |group: Group| {
+        groups.push((group.category_id.0, text::name(&group.category_name.0)));
+    })?;
+    Ok(groups)
 }
 
 #[derive(Default, Deserialize)]
@@ -320,7 +352,7 @@ pub fn entries(
         .iter()
         .map(|(number, name)| (number.as_str(), name.as_str()))
         .collect();
-    for stream in list::<Stream>(bytes)? {
+    each(bytes, MOST_ENTRIES, |stream: Stream| {
         let number = if kind == Kind::Series {
             &stream.series_id
         } else {
@@ -328,7 +360,7 @@ pub fn entries(
         };
         let Some(number) = number.number::<u64>() else {
             into.skip(AddressError::Malformed);
-            continue;
+            return;
         };
         let address = match kind {
             Kind::Live => login.stream("live", number, "ts"),
@@ -339,7 +371,7 @@ pub fn entries(
         };
         let Ok(address) = address else {
             into.skip(AddressError::Malformed);
-            continue;
+            return;
         };
         let picture = if stream.icon.0.is_empty() {
             &stream.cover.0
@@ -380,8 +412,7 @@ pub fn entries(
             headers: None,
             number,
         });
-    }
-    Ok(())
+    })
 }
 
 #[derive(Default, Deserialize)]
@@ -394,36 +425,83 @@ struct Part {
     container_extension: Loose,
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Parts {
-    Named(std::collections::BTreeMap<String, Vec<Part>>),
-    Listed(Vec<Vec<Part>>),
+/// The parts of all seasons, which come under the names of the seasons or as a list of lists.
+#[derive(Default)]
+struct Parts(Vec<Part>);
+
+/// Adds the parts of one season as long as there is room.
+struct Season<'parts>(&'parts mut Vec<Part>, Option<String>);
+
+impl<'de> DeserializeSeed<'de> for Season<'_> {
+    type Value = ();
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_seq(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Season<'_> {
+    type Value = ();
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("the parts of a season")
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut values: A) -> Result<(), A::Error> {
+        while self.0.len() < MOST_PARTS {
+            let Some(mut part) = values.next_element::<Part>()? else {
+                return Ok(());
+            };
+            if let Some(name) = &self.1
+                && part.season.number::<u32>().is_none()
+            {
+                part.season = Loose(name.clone());
+            }
+            self.0.push(part);
+        }
+        while values.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(())
+    }
+}
+
+impl<'de> Deserialize<'de> for Parts {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Seasons;
+        impl<'de> Visitor<'de> for Seasons {
+            type Value = Parts;
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("the seasons")
+            }
+            fn visit_unit<E>(self) -> Result<Parts, E> {
+                Ok(Parts::default())
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut seasons: A) -> Result<Parts, A::Error> {
+                let mut parts = Parts::default();
+                while let Some(name) = seasons.next_key()? {
+                    seasons.next_value_seed(Season(&mut parts.0, Some(name)))?;
+                }
+                Ok(parts)
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seasons: A) -> Result<Parts, A::Error> {
+                let mut parts = Parts::default();
+                while seasons
+                    .next_element_seed(Season(&mut parts.0, None))?
+                    .is_some()
+                {}
+                Ok(parts)
+            }
+        }
+        deserializer.deserialize_any(Seasons)
+    }
 }
 
 #[derive(Deserialize)]
 struct Series {
-    episodes: Option<Parts>,
+    #[serde(default)]
+    episodes: Parts,
 }
 
 /// Reads the parts of a series, with a group for each season.
 pub fn episodes(login: &Login, bytes: &[u8]) -> Result<Playlist, LoginError> {
     let series: Series = serde_json::from_slice(bytes).map_err(|_| LoginError::NotAServer)?;
-    let mut parts: Vec<Part> = match series.episodes {
-        Some(Parts::Named(seasons)) => seasons
-            .into_iter()
-            .flat_map(|(season, parts)| {
-                parts.into_iter().map(move |mut part| {
-                    if part.season.number::<u32>().is_none() {
-                        part.season = Loose(season.clone());
-                    }
-                    part
-                })
-            })
-            .collect(),
-        Some(Parts::Listed(seasons)) => seasons.into_iter().flatten().collect(),
-        None => Vec::new(),
-    };
+    let mut parts = series.episodes.0;
     parts.sort_by_key(|part| {
         (
             part.season.number::<u32>().unwrap_or(0),
@@ -588,5 +666,29 @@ mod tests {
                 .len(),
             0
         );
+    }
+
+    #[test]
+    fn an_endless_answer_is_cut_off() {
+        let many = |one: &str, count: usize| format!("[{}{one}]", format!("{one},").repeat(count));
+        let kept = groups(many(r#"{"category_id":1,"category_name":"a"}"#, 30_000).as_bytes());
+        assert_eq!(kept.unwrap().len(), MOST_GROUPS);
+        let part = r#"{"id":"1","episode_num":2}"#;
+        for seasons in [
+            many(part, 30_000).replacen('[', r#"{"1":["#, 1) + "}",
+            many(&format!("[{part}]"), 30_000),
+        ] {
+            let answer = format!("{{\"episodes\":{seasons}}}");
+            let list = episodes(&login(), answer.as_bytes()).unwrap();
+            assert_eq!(list.entries.len(), MOST_PARTS);
+        }
+        let nothing = episodes(&login(), br#"{"episodes":null}"#).unwrap();
+        assert_eq!(nothing.entries, []);
+        for broken in [&b"[{}"[..], b"[{}] x", b"\"a\"", b""] {
+            assert_eq!(groups(broken), Err(LoginError::NotAServer));
+        }
+        // Deeper than any answer is.
+        let deep = "[".repeat(200_000);
+        assert_eq!(groups(deep.as_bytes()), Err(LoginError::NotAServer));
     }
 }

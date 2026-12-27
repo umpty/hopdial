@@ -152,3 +152,50 @@ fn plays_a_file_of_this_machine() {
     set.engine.open(&Reel::File(text), 0.0);
     set.hears(&News::Broke(Fault::Damaged));
 }
+
+/// A film of a stranger can be a list for the engine that names other addresses. Only the relay may ask for those.
+#[test]
+fn a_film_never_leads_the_engine_elsewhere() {
+    let mut set = Set::new();
+    set.lab.file("/secret.mkv", media::FILM);
+    let secret = set.lab.address("/secret.mkv");
+    let length = secret.len();
+    let folder = Folder::new();
+    for (name, words) in [
+        ("edl.mkv", format!("# mpv EDL v0\n%{length}%{secret}\n")),
+        (
+            "pls.mkv",
+            format!("[playlist]\nFile1={secret}\nNumberOfEntries=1\n"),
+        ),
+        ("m3u.mkv", format!("#EXTM3U\n#EXTINF:5,\n{secret}\n")),
+        ("plain.txt", format!("{secret}\n")),
+        (
+            "cue.mkv",
+            format!("FILE \"{secret}\" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n"),
+        ),
+        (
+            "concat.mkv",
+            format!("ffconcat version 1.0\nfile '{secret}'\n"),
+        ),
+        ("url.mkv", format!("[InternetShortcut]\nURL={secret}\n")),
+        (
+            "asx.mkv",
+            format!("<asx version=\"3.0\"><entry><ref href=\"{secret}\"/></entry></asx>\n"),
+        ),
+    ] {
+        let path = format!("/{name}");
+        set.lab.file(&path, words.clone().into_bytes());
+        let file = folder.path().join(name);
+        std::fs::write(&file, &words).unwrap();
+        for is_live in [false, true] {
+            set.open(&path, is_live, 0.0);
+            set.until(name, |engine| !engine.news().is_empty());
+        }
+        set.engine.open(&Reel::File(file), 0.0);
+        set.until(name, |engine| !engine.news().is_empty());
+        std::thread::sleep(Duration::from_millis(100));
+        let asked = set.lab.asked();
+        println!("{name}: {asked:?}");
+        assert!(!asked.iter().any(|line| line.contains("secret")), "{name}");
+    }
+}

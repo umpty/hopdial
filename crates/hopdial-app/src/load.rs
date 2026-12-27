@@ -16,6 +16,8 @@ use hopdial_net::{Download, DownloadError, Reach, Web};
 use crate::files::{Files, write};
 
 const LARGEST_LIST: u64 = 512 * 1024 * 1024;
+/// What a server with a login answers is read as a whole.
+const LARGEST_ANSWER: u64 = 128 * 1024 * 1024;
 const LARGEST_GUIDE: u64 = 2 * 1024 * 1024 * 1024;
 /// Something in the cache that is older than this is fetched again.
 const FRESH: Duration = Duration::from_hours(12);
@@ -190,7 +192,7 @@ impl Loader {
                 (Question::Entries(kind), "entries"),
             ] {
                 let path = self.cached(&format!("{name}-{part}.json"));
-                self.fetch(&ask(question)?, &path, LARGEST_LIST, |path| {
+                self.fetch(&ask(question)?, &path, LARGEST_ANSWER, |path| {
                     let bytes = fs::read(path).map_err(|error| error.to_string())?;
                     let is_right = if part == "groups" {
                         login::groups(&bytes).map(drop)
@@ -229,7 +231,7 @@ impl Loader {
             address: address.clone(),
             headers: None,
             reach: self.reach(address),
-            largest: 64 * 1024 * 1024,
+            largest: 16 * 1024 * 1024,
         };
         let mut bytes = Vec::new();
         self.web
