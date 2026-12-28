@@ -127,7 +127,11 @@ impl Shared {
 
     fn length(slot: usize, width: u32, height: u32) -> Option<usize> {
         let pixels = usize::try_from(u64::from(width) * u64::from(height)).ok()?;
-        (slot < SLOTS && pixels > 0 && pixels <= MOST_PIXELS).then_some(pixels * 4)
+        if slot < SLOTS && pixels > 0 && pixels <= MOST_PIXELS {
+            pixels.checked_mul(4)
+        } else {
+            None
+        }
     }
 }
 
