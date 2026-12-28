@@ -118,7 +118,7 @@ fn a_body_without_end_stops_at_the_largest() {
 #[test]
 fn a_packed_bomb_stops_at_the_largest() {
     let mut packer = GzEncoder::new(Vec::new(), Compression::best());
-    let zeros = [0_u8; 1 << 20];
+    let zeros = vec![0_u8; 1 << 20];
     for _ in 0..64 {
         packer.write_all(&zeros).unwrap();
     }

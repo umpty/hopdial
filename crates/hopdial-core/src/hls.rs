@@ -108,6 +108,19 @@ pub fn choose(qualities: &[Quality], highest: u32) -> usize {
         .map_or(0, |(place, _)| place)
 }
 
+/// Writes a line that the engine needs as it is, without anything that could name an address or a login.
+fn keep(result: &mut String, tag: &str, line: &str) {
+    if tag == "#EXTINF" {
+        // The title is for people, and the engine shows it where it can be read.
+        let length = line.split(',').next().unwrap_or_default();
+        result.push_str(&text::scrub(length));
+        result.push(',');
+    } else {
+        result.push_str(&text::scrub(line));
+    }
+    result.push('\n');
+}
+
 /// Writes a playlist again with every address replaced by what `replace` makes of it. Of a playlist with qualities only
 /// the one at `quality` stays, with the sound and the subtitles that belong to it.
 pub fn rewrite(
@@ -193,15 +206,7 @@ pub fn rewrite(
             | "#EXT-X-PROGRAM-DATE-TIME"
             | "#EXT-X-INDEPENDENT-SEGMENTS"
             | "#EXT-X-START" => {
-                if tag == "#EXTINF" {
-                    // The title is for people, and the engine shows it where it can be read.
-                    let length = line.split(',').next().unwrap_or_default();
-                    result.push_str(&text::scrub(length));
-                    result.push(',');
-                } else {
-                    result.push_str(&text::scrub(line));
-                }
-                result.push('\n');
+                keep(&mut result, tag, line);
                 continue;
             }
             _ => continue,

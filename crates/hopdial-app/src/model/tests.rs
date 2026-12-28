@@ -696,7 +696,7 @@ fn shifts_that_are_too_large_to_add_are_no_fault() {
     // Moved by three weeks, the guide has nothing for it. What counts is that the sum is made.
     let lines = stand.model.lines(spot, now());
     assert!(lines.now.is_none());
-    assert!(stand.model.programmes(spot, now()).is_empty());
+    assert_eq!(stand.model.programmes(spot, now()).len(), 0);
 }
 
 #[test]
@@ -816,12 +816,12 @@ fn fifty_thousand_channels_stay_quick_to_use() {
         stand.model.typed = typed.to_owned();
         timed(typed, &mut || stand.model.search());
     }
-    assert!(!stand.model.rows.is_empty());
+    assert_ne!(stand.model.rows.len(), 0);
     stand.model.typed.clear();
     stand.model.search();
     for group in 0..200 {
         timed("group", &mut || {
-            stand.model.show(View::Group(Kind::Live, 0, group))
+            stand.model.show(View::Group(Kind::Live, 0, group));
         });
         assert_eq!(stand.model.rows.len(), 250);
     }
@@ -866,7 +866,8 @@ fn a_login_shows_nowhere_that_is_shown_or_kept() {
     let mut shown = String::new();
     for row in 0..3 {
         let spot = stand.model.rows[row];
-        shown += &format!(
+        _ = write!(
+            shown,
             "{:?}",
             stand
                 .model
@@ -875,13 +876,14 @@ fn a_login_shows_nowhere_that_is_shown_or_kept() {
         );
         stand.model.toggle_favourite(spot);
         stand.play(row);
-        shown += &format!("{:?}", stand.model.scene());
-        shown += &format!("{:?}", stand.model.lines(spot, now()));
+        _ = write!(shown, "{:?}", stand.model.scene());
+        _ = write!(shown, "{:?}", stand.model.lines(spot, now()));
         for fault in [Fault::Silent, Fault::Gone(404), Fault::Login] {
             shown += &super::explain(fault);
         }
     }
-    shown += &format!(
+    _ = write!(
+        shown,
         "{:?}{:?}",
         stand.model.notice,
         stand
@@ -893,7 +895,8 @@ fn a_login_shows_nowhere_that_is_shown_or_kept() {
     );
     for shelf in &stand.model.shelves {
         for group in stand.model.shelves[0].groups.values().flatten() {
-            shown += &format!(
+            _ = write!(
+                shown,
                 "{:?}",
                 shelf.loaded.as_ref().map(|loaded| loaded
                     .list
@@ -906,9 +909,13 @@ fn a_login_shows_nowhere_that_is_shown_or_kept() {
     stand.model.finish();
     let bytes = std::fs::read(stand.folder.path().join("data/state.json")).unwrap();
     let state = hopdial_core::state::State::read(&bytes).unwrap();
-    shown += &format!("{:?}{:?}", state.favourites, state.recent);
+    _ = write!(shown, "{:?}{:?}", state.favourites, state.recent);
     for source in &state.sources {
-        shown += &format!("{} {} {:?}", source.number, source.name, source.guide);
+        _ = write!(
+            shown,
+            "{} {} {:?}",
+            source.number, source.name, source.guide
+        );
     }
     assert!(
         !shown.contains("SECRET") && !shown.contains("USER"),

@@ -717,28 +717,6 @@ impl Parts {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_stream_cannot_name_pieces_without_end() {
-        let mut parts = Parts::default();
-        let now = Instant::now();
-        for number in 0..(2 * MOST_NAMED) {
-            let address = Address::new(&format!("http://a.example/{number}.ts")).unwrap();
-            parts.number(address, Part::Segment, now);
-            if number % 1000 == 0 {
-                let address = Address::new(&format!("http://a.example/{number}.m3u8")).unwrap();
-                parts.number(address, Part::Playlist, now);
-            }
-        }
-        parts.forget(now);
-        assert!(parts.named.len() <= MOST_NAMED);
-        assert_eq!(parts.numbers.len(), parts.named.len());
-    }
-}
-
 /// The first bytes of an answer: enough to tell what it is.
 async fn first(response: &mut Response, silence: Duration) -> Result<Bytes, Fault> {
     let mut start = BytesMut::new();
@@ -788,4 +766,26 @@ async fn copy(
         count += piece.len() as u64;
     }
     Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stream_cannot_name_pieces_without_end() {
+        let mut parts = Parts::default();
+        let now = Instant::now();
+        for number in 0..(2 * MOST_NAMED) {
+            let address = Address::new(&format!("http://a.example/{number}.ts")).unwrap();
+            parts.number(address, Part::Segment, now);
+            if number % 1000 == 0 {
+                let address = Address::new(&format!("http://a.example/{number}.m3u8")).unwrap();
+                parts.number(address, Part::Playlist, now);
+            }
+        }
+        parts.forget(now);
+        assert!(parts.named.len() <= MOST_NAMED);
+        assert_eq!(parts.numbers.len(), parts.named.len());
+    }
 }

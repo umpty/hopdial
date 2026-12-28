@@ -87,7 +87,12 @@ pub fn line(text: &str, longest: usize) -> String {
 /// One line that is safe to show, with every address in it cut back to its scheme and host: lists and guides of
 /// strangers write the address of a stream, with its login, where a name should be.
 pub fn shown(text: &str, longest: usize) -> String {
-    scrub(&line(text, longest))
+    let line = line(text, longest);
+    if line.contains(['/', '@', '?']) {
+        scrub(&line)
+    } else {
+        line
+    }
 }
 
 /// The name of a channel, a group or a programme.
@@ -99,6 +104,9 @@ const SECRET_PATHS: [&str; 4] = ["/live/", "/movie/", "/series/", "/timeshift/"]
 
 /// Cuts every address in a text back to scheme and host, and drops what looks like a login without a scheme.
 pub fn scrub(text: &str) -> String {
+    if !text.contains(['/', '@', '?']) {
+        return text.to_owned();
+    }
     let mut result = String::with_capacity(text.len());
     for token in text.split_inclusive(char::is_whitespace) {
         let word = token.trim_end_matches(char::is_whitespace);

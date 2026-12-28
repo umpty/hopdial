@@ -1,5 +1,6 @@
 //! Lists, guides and playlists made to hurt. Each case has a deadline that a loaded machine still meets.
 
+use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use hopdial_core::address::Address;
@@ -102,7 +103,7 @@ fn every_scheme_but_the_web_is_left_out() {
         "/etc/passwd",
         "../../etc/passwd",
     ] {
-        bytes.push_str(&format!("#EXTINF:-1,X\n{address}\n"));
+        _ = writeln!(bytes, "#EXTINF:-1,X\n{address}");
     }
     let list = playlist::parse(
         bytes.as_bytes(),
@@ -127,10 +128,14 @@ fn every_scheme_but_the_web_is_left_out() {
 
 #[test]
 fn endless_attributes_and_groups_stay_small() {
-    let attributes: String = (0..200_000)
-        .map(|number| format!("a{number}=\"1\" "))
-        .collect();
-    let groups: String = (0..30_000).map(|number| format!("g{number};")).collect();
+    let mut attributes = String::new();
+    for number in 0..200_000 {
+        _ = write!(attributes, "a{number}=\"1\" ");
+    }
+    let mut groups = String::new();
+    for number in 0..30_000 {
+        _ = write!(groups, "g{number};");
+    }
     let bytes = format!(
         "#EXTINF:-1 {attributes},A\nhttp://a.example/1\n#EXTINF:-1 group-title=\"{groups}\",B\nhttp://a.example/2\n"
     );

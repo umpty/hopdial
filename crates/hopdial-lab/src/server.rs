@@ -288,7 +288,7 @@ impl Shared {
             }
             Behaviour::Endless => {
                 head(out, 200, "application/octet-stream", None, "")?;
-                let block = [b'a'; 64 * 1024];
+                let block = vec![b'a'; 64 * 1024];
                 while !self.stop.load(Ordering::Relaxed) {
                     out.write_all(&block)?;
                 }
