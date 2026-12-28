@@ -678,3 +678,154 @@ fn obeys_the_keys_of_the_system() {
         "{scene}"
     );
 }
+
+#[test]
+fn shifts_that_are_too_large_to_add_are_no_fault() {
+    let mut stand = Stand::new();
+    let text = list(&stand.lab).replace("catchup=\"shift\"", "tvg-shift=\"1\" catchup=\"shift\"");
+    stand.lab.file("/tv.m3u", text.into_bytes());
+    stand.lab.file("/guide.xml", guide(now()).into_bytes());
+    let address = stand.lab.address("/tv.m3u");
+    stand.model.add("Home", place(&address).unwrap());
+    stand.until("the guide is there", |model| {
+        model.shelves[0].guide.is_some()
+    });
+    let spot = stand.model.rows[0];
+    stand.model.state.sources[0].shift = i16::MAX;
+    stand.model.lines.clear();
+    // Moved by three weeks, the guide has nothing for it. What counts is that the sum is made.
+    let lines = stand.model.lines(spot, now());
+    assert!(lines.now.is_none());
+    assert!(stand.model.programmes(spot, now()).is_empty());
+}
+
+#[test]
+fn sixty_changes_in_a_row_leave_one_channel_and_no_old_news() {
+    let mut stand = Stand::new();
+    stand.add_list();
+    stand.play(0);
+    std::thread::sleep(Duration::from_millis(250));
+    for change in 0..60 {
+        stand.model.hop(1);
+        if change % 3 == 0 {
+            stand
+                .deck
+                .0
+                .borrow_mut()
+                .news
+                .push(News::Broke(Fault::Server(503)));
+        }
+        if change % 7 == 0 {
+            stand.deck.0.borrow_mut().news.push(News::Started);
+        }
+        stand.model.tick();
+    }
+    let wanted = stand
+        .model
+        .entry(stand.model.rows[stand.model.chosen])
+        .unwrap()
+        .address
+        .clone();
+    let deck = stand.deck.clone();
+    stand.until("the last one is open", |model| {
+        stand_opened(&deck) > 0
+            && model.waiting.is_none()
+            && matches!(deck.0.borrow().opened.last(), Some((Reel::Web(wish), _)) if wish.address == wanted)
+    });
+    let script = stand.deck.0.borrow();
+    assert!(script.opened.len() < 20, "{} opens", script.opened.len());
+    assert!(script.closed >= 1);
+    drop(script);
+    assert_eq!(stand.model.phase(), Phase::Opening);
+    assert_eq!(
+        stand.model.playing.as_ref().unwrap().title,
+        stand
+            .model
+            .entry(stand.model.rows[stand.model.chosen])
+            .unwrap()
+            .name
+            .to_string()
+    );
+}
+
+#[test]
+fn numbers_from_the_system_that_make_no_sense_change_nothing() {
+    use hopdial_keys::Press;
+    let mut stand = Stand::new();
+    stand.add_list();
+    stand.model.state.volume = 50;
+    stand.model.show(View::All(Kind::Film));
+    let spot = stand.model.rows[0];
+    stand.model.play(spot);
+    stand.deck.0.borrow_mut().status = Status {
+        position: 100.0,
+        length: 5400.0,
+        ..Status::default()
+    };
+    stand.until("it plays", |model| model.phase() == Phase::Playing);
+    for to in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -5.0, 1e300] {
+        stand.model.press(Press::Seek(to));
+        stand.model.press(Press::SeekBy(to));
+    }
+    stand.model.set_volume(255);
+    assert!(stand.model.position().0.is_finite());
+}
+
+/// A list of television as long as providers have it.
+pub(crate) fn big_list(count: usize) -> String {
+    let mut text = String::from("#EXTM3U\n");
+    for number in 0..count {
+        _ = write!(
+            text,
+            "#EXTINF:-1 tvg-id=\"c{number}\" group-title=\"Group {}\",Channel {number} Chaîne Zender\nhttp://tv.example/live/u/p/{number}.ts\n",
+            number % 200
+        );
+    }
+    text
+}
+
+impl Stand {
+    pub(crate) fn add_big_list(&mut self) {
+        self.lab.file("/big.m3u", big_list(50_000).into_bytes());
+        let address = self.lab.address("/big.m3u");
+        self.model.add("Big", place(&address).unwrap());
+        self.until("the list is there", |model| model.rows.len() == 50_000);
+    }
+}
+
+#[test]
+fn fifty_thousand_channels_stay_quick_to_use() {
+    // A debug build on a busy machine. The real budgets are measured by the benches of the core.
+    let slow = Duration::from_secs(5);
+    let mut stand = Stand::new();
+    stand.add_big_list();
+    let timed = |what: &str, work: &mut dyn FnMut()| {
+        let start = Instant::now();
+        work();
+        assert!(start.elapsed() < slow, "{what} took {:?}", start.elapsed());
+    };
+    for typed in [
+        "c",
+        "ch",
+        "cha",
+        "chan",
+        "channel 4",
+        "channel 49",
+        "chaine zender 499",
+    ] {
+        stand.model.typed = typed.to_owned();
+        timed(typed, &mut || stand.model.search());
+    }
+    assert!(!stand.model.rows.is_empty());
+    stand.model.typed.clear();
+    stand.model.search();
+    for group in 0..200 {
+        timed("group", &mut || {
+            stand.model.show(View::Group(Kind::Live, 0, group))
+        });
+        assert_eq!(stand.model.rows.len(), 250);
+    }
+    timed("all", &mut || stand.model.show(View::All(Kind::Live)));
+    assert_eq!(stand.model.rows.len(), 50_000);
+    timed("tick", &mut || stand.model.tick());
+}
