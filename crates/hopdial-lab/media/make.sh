@@ -17,3 +17,4 @@ ffmpeg -hide_banner -loglevel error -y -i live.ts -i text.srt -map 0 -map 0:a -m
   -metadata:s:a:0 language=nld -metadata:s:a:1 language=eng -metadata:s:s:0 language=nld film.mkv
 rm text.srt
 openssl enc -aes-128-cbc -K 000102030405060708090a0b0c0d0e0f -iv 00000000000000000000000000000001 -in live.ts -out locked.ts
+ffmpeg -hide_banner -loglevel error -y -stream_loop 4 -i film.mkv -map 0 -c copy long.mkv
