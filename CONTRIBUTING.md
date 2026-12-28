@@ -29,7 +29,7 @@ make pictures
 
 draws every state of the interface into `target/pictures`.
 
-`crates/hopdial-app/src/window.rs` is left out of the coverage. It only connects the window of the system, OpenGL and the engine. `.github/workflows/live.yml` runs it on Linux, Windows and macOS with a real window, and looks for the picture in screenshots.
+`crates/hopdial-app/src/window.rs` is left out of the coverage. It only connects the window of the system, OpenGL and the engine. `hopdial-engine/src/decoder.rs`, `sandbox.rs`, `bin/decoder.rs` and `remote_screen.rs` are left out as well: the first three run in the process of the decoder, which has no right to write the files of the coverage, and the last one draws with OpenGL. `tests/remote` runs the decoder for real, and with its rights taken away on macOS. `.github/workflows/live.yml` runs it on Linux, Windows and macOS with a real window, and looks for the picture in screenshots.
 
 The pictures and sounds that the tests play are made by `crates/hopdial-lab/media/make.sh`, which needs ffmpeg with x264 and x265.
 

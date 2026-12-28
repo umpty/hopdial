@@ -1,5 +1,5 @@
 # Reason in CONTRIBUTING.md.
-UNCOVERED := hopdial-app.src.window\.rs$$
+UNCOVERED := hopdial-app.src.window\.rs$$|hopdial-engine.src.(decoder|sandbox|remote_screen)\.rs$$|hopdial-engine.src.bin.decoder\.rs$$
 app := hopdial
 binary := hopdial
 ENGINE := target/engine
