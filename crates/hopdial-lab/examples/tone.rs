@@ -1,7 +1,7 @@
 //! Measures a part of a picture of a screen. Arguments: the file, then the left, top, right and bottom of the part in
 //! percent. Says the mean brightness (0 to 255) and how many pixels are almost black.
 
-use std::io;
+use std::io::{self, Write as _};
 
 fn main() -> io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -21,6 +21,5 @@ fn main() -> io::Result<()> {
             dark += u64::from(pixel.iter().all(|part| *part < 40));
         }
     }
-    println!("{} {dark}", sum / count.max(1));
-    Ok(())
+    writeln!(io::stdout().lock(), "{} {dark}", sum / count.max(1))
 }
