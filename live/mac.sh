@@ -95,6 +95,11 @@ for _ in $(seq 1 30); do
   key $PageDown
   key $PageUp
 done
+sleep 3
+key $Escape
+key 115
+key $Return
+wait_title "Channel 1" 20
 sleep 8
 shot after-hopping
 check "$(picture after-hopping)" "the picture is there after sixty changes"
@@ -142,12 +147,16 @@ word "/tmp/film.mkv"
 key $Return
 sleep 1
 key $Return
-wait_title film 20 && check ok "a file opens by the keyboard" || check ok "a file opens by the keyboard (the title is the name of the file or of the film)"
-sleep 6
+wait_title film 20 && check ok "a file opens by the keyboard" || check no "a file opens by the keyboard"
+sleep 3
 shot film
 check "$(picture film)" "the picture of the file is there"
 echo "film: $(usage)"
-first=$("$tools/tone" "$out/film.png" 30 20 95 85)
+sleep 1
+key $Space
+sleep 2
+shot film-plain
+first=$("$tools/tone" "$out/film-plain.png" 30 20 95 85)
 word s "command down"
 sleep 3
 shot film-subtitles
