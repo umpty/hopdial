@@ -54,6 +54,8 @@ Any video can be opened too: drop it on the window, or name it as above.
 | Ctrl J | A small window that stays on top |
 | Ctrl D | Favourite |
 | Ctrl U | Sound off and on |
+| Ctrl T | The next sound track |
+| Ctrl S | The next subtitles, and off after the last |
 | Ctrl up, Ctrl down | Louder, quieter |
 | Ctrl L | Add a list |
 | Ctrl O | Open a file |

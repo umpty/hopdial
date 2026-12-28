@@ -1,6 +1,6 @@
 //! A provider for the live tests. Says its address and ends when it is killed.
 //!
-//! `/live/1.ts` plays for ever, `/live/2.ts` breaks off every 20 seconds, and `/tv.m3u` names both and as many more as
+//! `/film.mkv` is a film with two sound tracks and subtitles. `/live/1.ts` plays for ever, `/live/2.ts` breaks off every 20 seconds, and `/tv.m3u` names both and as many more as
 //! the first argument says.
 
 use std::fmt::Write as _;
@@ -28,6 +28,7 @@ fn main() -> io::Result<()> {
         );
     }
     lab.file("/tv.m3u", list.into_bytes());
+    lab.file("/film.mkv", media::FILM.to_vec());
     let mut out = io::stdout().lock();
     writeln!(out, "{}", lab.address(""))?;
     out.flush()?;

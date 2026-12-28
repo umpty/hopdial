@@ -1018,6 +1018,28 @@ impl Model {
         self.polled = 0.0;
     }
 
+    /// The next sound track, and the first after the last.
+    pub(crate) fn next_sound(&mut self) {
+        let tracks = &self.status.sounds;
+        let at = tracks.iter().position(|track| track.is_chosen);
+        if let Some(next) = tracks.get(at.map_or(0, |at| (at + 1) % tracks.len())) {
+            self.choose_sound(next.number);
+        }
+    }
+
+    /// The next subtitles. After the last ones they are off, and after off come the first.
+    pub(crate) fn next_subtitles(&mut self) {
+        let tracks = &self.status.subtitles;
+        let next = match tracks.iter().position(|track| track.is_chosen) {
+            Some(at) => tracks.get(at + 1),
+            None => tracks.first(),
+        };
+        let next = next.map(|track| track.number);
+        if !tracks.is_empty() {
+            self.choose_subtitles(next);
+        }
+    }
+
     pub(crate) fn choose_subtitles(&mut self, track: Option<i64>) {
         self.deck.choose_subtitles(track);
         self.polled = 0.0;
