@@ -131,6 +131,18 @@ impl Library {
         Err(failure.unwrap_or(LoadError::Missing))
     }
 
+    /// Looks whether there is a library to load, without loading it.
+    pub fn is_there() -> Result<(), LoadError> {
+        if places()
+            .iter()
+            .any(|place| !place.is_absolute() || place.exists())
+        {
+            Ok(())
+        } else {
+            Err(LoadError::Missing)
+        }
+    }
+
     fn open(place: &Path) -> Result<Self, LoadError> {
         // SAFETY: libmpv does nothing when it is loaded that asks something of the program.
         let library = unsafe { libloading::Library::new(place) }?;

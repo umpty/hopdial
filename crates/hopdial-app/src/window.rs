@@ -58,6 +58,7 @@ struct Window {
 pub fn run(open: Option<String>) -> Result<(), String> {
     // The decoder looks for the library itself, and says when it is not there.
     let library = if cfg!(target_os = "macos") {
+        Library::is_there().map_err(|error| missing(&error.to_string()))?;
         None
     } else {
         Some(Arc::new(
