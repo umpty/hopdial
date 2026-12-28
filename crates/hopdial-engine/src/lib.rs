@@ -18,6 +18,7 @@ mod sandbox;
 mod screen;
 #[cfg(unix)]
 mod shared;
+#[cfg(unix)]
 mod wire;
 
 #[cfg(unix)]

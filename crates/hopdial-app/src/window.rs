@@ -2,7 +2,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui;
-use hopdial_engine::{Library, Remote, RemoteScreen, Screen, Settings, decoder_program};
+use hopdial_engine::{Library, Screen};
+#[cfg(unix)]
+use hopdial_engine::{Remote, RemoteScreen, Settings, decoder_program};
 use hopdial_keys::{Keys, Press};
 use hopdial_net::Net;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -17,6 +19,7 @@ use crate::view::{Look, Picture, Shape, open_named};
 /// Where the pictures come from: the engine of this process, or the decoder, which is a process of its own.
 enum Pictures {
     Here(Screen),
+    #[cfg(unix)]
     Apart(RemoteScreen),
 }
 
@@ -24,6 +27,7 @@ impl Pictures {
     fn texture(&self) -> eframe::glow::Texture {
         match self {
             Self::Here(screen) => screen.texture(),
+            #[cfg(unix)]
             Self::Apart(screen) => screen.texture(),
         }
     }
@@ -31,6 +35,7 @@ impl Pictures {
     fn update(&mut self, width: i32, height: i32) -> bool {
         match self {
             Self::Here(screen) => screen.update(width, height).is_ok(),
+            #[cfg(unix)]
             Self::Apart(screen) => screen.update(width, height).is_ok(),
         }
     }
@@ -126,6 +131,42 @@ fn missing(error: &str) -> String {
     format!("{error}. {help}")
 }
 
+/// The engine in a process of its own, where there is one.
+#[cfg(unix)]
+fn apart(
+    ctx: &egui::Context,
+    gl: Arc<eframe::glow::Context>,
+    net: &Arc<Net>,
+    post: Post,
+) -> Result<(Engine, Pictures), String> {
+    let program = decoder_program().ok_or("The decoder is missing. Install hopdial again")?;
+    let settings = Settings {
+        program,
+        port: net.relay().port(),
+        options: options()
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect(),
+        is_sandboxed: true,
+    };
+    let context = ctx.clone();
+    let remote = Remote::start(settings, move || context.request_repaint())
+        .map_err(|error| error.to_string())?;
+    let screen = RemoteScreen::new(remote.clone(), gl).map_err(|error| error.to_string())?;
+    let engine = Engine::new(Box::new(remote), Arc::clone(net), post, true);
+    Ok((engine, Pictures::Apart(screen)))
+}
+
+#[cfg(not(unix))]
+fn apart(
+    _: &egui::Context,
+    _: Arc<eframe::glow::Context>,
+    _: &Arc<Net>,
+    _: Post,
+) -> Result<(Engine, Pictures), String> {
+    Err("There is no engine".to_owned())
+}
+
 impl Window {
     fn new(
         context: &eframe::CreationContext<'_>,
@@ -166,23 +207,7 @@ impl Window {
             let engine = Engine::new(Box::new(player), Arc::clone(&net), post, false);
             (engine, Pictures::Here(screen))
         } else {
-            let program =
-                decoder_program().ok_or("The decoder is missing. Install hopdial again")?;
-            let settings = Settings {
-                program,
-                port: net.relay().port(),
-                options: options()
-                    .into_iter()
-                    .map(|(name, value)| (name.to_owned(), value.to_owned()))
-                    .collect(),
-                is_sandboxed: true,
-            };
-            let remote = Remote::start(settings, wake(&context.egui_ctx))
-                .map_err(|error| error.to_string())?;
-            let screen =
-                RemoteScreen::new(remote.clone(), gl).map_err(|error| error.to_string())?;
-            let engine = Engine::new(Box::new(remote), Arc::clone(&net), post, true);
-            (engine, Pictures::Apart(screen))
+            apart(&context.egui_ctx, gl, &net, post)?
         };
         let (tell, presses) = channel();
         let keys = {
