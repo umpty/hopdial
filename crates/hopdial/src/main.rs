@@ -61,7 +61,17 @@ fn main() -> ExitCode {
             }
         },
         Err(argument) => {
-            let _ = write!(err, "{NAME}: unexpected argument {argument:?}\n{HELP}");
+            // What is typed may be an address with a login in it, so only a plain option is repeated.
+            let is_plain = argument.starts_with('-')
+                && argument
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric() || character == '-');
+            let shown = if is_plain {
+                format!(" {argument:?}")
+            } else {
+                String::new()
+            };
+            let _ = write!(err, "{NAME}: unexpected argument{shown}\n{HELP}");
             ExitCode::from(2)
         }
     }
