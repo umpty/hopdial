@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use hopdial_core::hls::Quality;
 use hopdial_core::session::Fault;
 use hopdial_core::text;
-use hopdial_engine::{End, Event, Library, Player, PlayerError};
+use hopdial_engine::{End, Event, Mpv, PlayerError};
 use hopdial_net::{Net, Report, Wish};
 
 /// What can be played.
@@ -89,7 +89,9 @@ const FAR_AHEAD: &str = "3600";
 
 /// The real one.
 pub(crate) struct Engine {
-    player: Player,
+    player: Box<dyn Mpv>,
+    /// Whether the engine is in a process that may read no files. Files then come from the relay.
+    is_isolated: bool,
     net: Arc<Net>,
     post: Post,
     number: u64,
@@ -135,22 +137,25 @@ const OPTIONS: [(&str, &str); 23] = [
     ("image-display-duration", "5"),
 ];
 
+/// What the engine is started with.
+pub(crate) fn options() -> Vec<(&'static str, &'static str)> {
+    let mut options = OPTIONS.to_vec();
+    if cfg!(test) || std::env::var_os("HOPDIAL_SILENT").is_some() {
+        options.push(("ao", "null"));
+    }
+    options
+}
+
+/// What is read of each track.
+const NAMES: [&str; 5] = ["id", "lang", "title", "codec", "selected"];
+
 impl Engine {
-    pub(crate) fn new(
-        library: Arc<Library>,
-        net: Arc<Net>,
-        post: Post,
-        wake: impl Fn() + Send + Sync + 'static,
-    ) -> Result<Self, PlayerError> {
-        let mut options = OPTIONS.to_vec();
-        if cfg!(test) || std::env::var_os("HOPDIAL_SILENT").is_some() {
-            options.push(("ao", "null"));
-        }
-        let player = Player::new(library, &options, wake)?;
+    pub(crate) fn new(player: Box<dyn Mpv>, net: Arc<Net>, post: Post, is_isolated: bool) -> Self {
         let (tell, problems) = channel();
         let sees_halves = player.set("deinterlace", "auto").is_ok();
-        Ok(Self {
+        Self {
             player,
+            is_isolated,
             net,
             post,
             number: 0,
@@ -159,11 +164,7 @@ impl Engine {
             sees_halves,
             problems,
             tell,
-        })
-    }
-
-    pub(crate) fn player(&self) -> &Player {
-        &self.player
+        }
     }
 
     fn set(&self, name: &str, value: &str) {
@@ -172,41 +173,45 @@ impl Engine {
         }
     }
 
-    fn tracks(&self, kind: &str) -> Vec<Track> {
+    /// The sound tracks and the subtitles.
+    fn tracks(&self) -> (Vec<Track>, Vec<Track>) {
         #[expect(clippy::cast_possible_truncation, reason = "a small whole number")]
         let count = self.player.number("track-list/count").unwrap_or(0.0) as i64;
-        (0..count.min(200))
-            .filter(|place| {
-                self.player
-                    .get(&format!("track-list/{place}/type"))
-                    .as_deref()
-                    == Some(kind)
+        let count = count.clamp(0, 200);
+        let names: Vec<String> = (0..count)
+            .flat_map(|place| {
+                std::iter::once(format!("track-list/{place}/type"))
+                    .chain(NAMES.map(|name| format!("track-list/{place}/{name}")))
             })
-            .map(|place| {
-                let get = |name: &str| {
-                    self.player
-                        .get(&format!("track-list/{place}/{name}"))
-                        .unwrap_or_default()
-                };
-                let number = get("id").parse().unwrap_or(0);
-                let words =
-                    [get("lang"), get("title"), get("codec")].map(|word| text::line(&word, 40));
-                let name = match &words {
-                    [language, title, _] if !language.is_empty() && !title.is_empty() => {
-                        format!("{title} ({language})")
+            .collect();
+        let values = self.player.get_many(&names);
+        let make = |kind: &str| -> Vec<Track> {
+            values
+                .chunks(NAMES.len() + 1)
+                .filter(|track| track.first().and_then(Option::as_deref) == Some(kind))
+                .map(|track| {
+                    let get =
+                        |place: usize| track.get(place).cloned().flatten().unwrap_or_default();
+                    let number = get(1).parse().unwrap_or(0);
+                    let words = [get(2), get(3), get(4)].map(|word| text::line(&word, 40));
+                    let name = match &words {
+                        [language, title, _] if !language.is_empty() && !title.is_empty() => {
+                            format!("{title} ({language})")
+                        }
+                        [language, title, _] if !(language.is_empty() && title.is_empty()) => {
+                            format!("{title}{language}")
+                        }
+                        [_, _, codec] => format!("{number} {codec}"),
+                    };
+                    Track {
+                        number,
+                        name,
+                        is_chosen: get(5) == "yes",
                     }
-                    [language, title, _] if !(language.is_empty() && title.is_empty()) => {
-                        format!("{title}{language}")
-                    }
-                    [_, _, codec] => format!("{number} {codec}"),
-                };
-                Track {
-                    number,
-                    name,
-                    is_chosen: get("selected") == "yes",
-                }
-            })
-            .collect()
+                })
+                .collect()
+        };
+        (make("audio"), make("sub"))
     }
 }
 
@@ -240,6 +245,11 @@ impl Deck for Engine {
                 self.number = number;
                 // A stream in pieces names them, and the relay has made every name its own.
                 (address, "http,tcp,crypto,data", "yes")
+            }
+            Reel::File(path) if self.is_isolated => {
+                let (number, address) = self.net.relay().open_file(path.clone());
+                self.number = number;
+                (address, "http,tcp,crypto,data", "no")
             }
             Reel::File(path) => {
                 self.net.relay().close();
@@ -340,20 +350,36 @@ impl Deck for Engine {
         {
             self.set("deinterlace", "yes");
         }
-        let number = |name: &str| self.player.number(name).unwrap_or(0.0);
+        let names = [
+            "time-pos",
+            "duration",
+            "demuxer-cache-duration",
+            "video-params/h",
+            "estimated-vf-fps",
+        ]
+        .map(str::to_owned);
+        let values = self.player.get_many(&names);
+        let number = |place: usize| {
+            values
+                .get(place)
+                .cloned()
+                .flatten()
+                .and_then(|value| value.parse::<f64>().ok())
+        };
+        let (sounds, subtitles) = self.tracks();
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
             reason = "a small whole number"
         )]
         Status {
-            position: self.player.number("time-pos").unwrap_or(f64::NAN),
-            length: number("duration"),
-            ahead: number("demuxer-cache-duration"),
-            sounds: self.tracks("audio"),
-            subtitles: self.tracks("sub"),
-            height: number("video-params/h") as u32,
-            rate: number("estimated-vf-fps"),
+            position: number(0).unwrap_or(f64::NAN),
+            length: number(1).unwrap_or(0.0),
+            ahead: number(2).unwrap_or(0.0),
+            sounds,
+            subtitles,
+            height: number(3).unwrap_or(0.0) as u32,
+            rate: number(4).unwrap_or(0.0),
         }
     }
 }

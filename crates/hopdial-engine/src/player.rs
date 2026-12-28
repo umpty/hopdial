@@ -96,7 +96,9 @@ impl Drop for Core {
     }
 }
 
-/// One player.
+/// One player. A clone is the same player, so that one thread can wait for events while others use it. Only one of them
+/// may wait for events.
+#[derive(Clone)]
 pub struct Player {
     pub(crate) core: Arc<Core>,
 }
