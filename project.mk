@@ -39,7 +39,7 @@ bundle:
 
 bundle-macos: contents := target/bundle/$(app).app/Contents
 bundle-macos: notices $(ENGINE)/libmpv.2.dylib
-	lipo "$(ENGINE)/libmpv.2.dylib" -verify_arch arm64 x86_64
+	for arch in arm64 x86_64; do lipo -archs "$(ENGINE)/libmpv.2.dylib" | grep -w $$arch || exit 1; done
 	for target in aarch64-apple-darwin x86_64-apple-darwin; do rustup target add $$target && cargo build --release --locked --target $$target || exit 1; done
 	rm -rf target/bundle
 	mkdir -p "$(contents)/MacOS" "$(contents)/Resources" "$(contents)/Frameworks" dist
