@@ -1,7 +1,4 @@
-#![cfg_attr(
-    target_os = "macos",
-    expect(unsafe_code, reason = "asks the system to restrict this process")
-)]
+#![expect(unsafe_code, reason = "asks the system to restrict this process")]
 
 //! Takes every right from the process of the decoder, except those that playing needs.
 
