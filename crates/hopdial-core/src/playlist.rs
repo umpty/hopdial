@@ -3,6 +3,7 @@
 //! There is no standard for these lists. What is read here is what lists of providers hold in practice.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -45,7 +46,7 @@ pub enum CatchupKind {
 }
 
 /// The past of a channel.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Catchup {
     /// How it is asked for.
     pub kind: CatchupKind,
@@ -53,6 +54,12 @@ pub struct Catchup {
     pub source: Box<str>,
     /// How many days it goes back.
     pub days: u16,
+}
+
+impl fmt::Debug for Catchup {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "Catchup({:?}, {} days)", self.kind, self.days)
+    }
 }
 
 /// One line of a list that can be played.
@@ -81,12 +88,23 @@ pub struct Entry {
 }
 
 /// What a provider wants to be told with each request.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
 pub struct Headers {
     /// The name of the player.
     pub user_agent: Option<Box<str>>,
     /// The page it comes from.
     pub referrer: Option<Box<str>>,
+}
+
+impl fmt::Debug for Headers {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "Headers(agent: {}, referrer: {})",
+            self.user_agent.is_some(),
+            self.referrer.is_some()
+        )
+    }
 }
 
 /// A whole list.
@@ -524,8 +542,17 @@ fn past(kind: &str, source: String, days: u16) -> Option<Catchup> {
     })
 }
 
+/// What an entry is called that has no name: the file in its address, when that is a video or a number. Anything else
+/// in an address can be a name, a password or a token, so it is left alone.
 fn last_part(address: &Address) -> String {
     let part = address.segments().pop().unwrap_or_default();
+    let stem = part.rsplit_once('.').map_or("", |(stem, _)| stem);
+    let is_file = !address.reveal().contains(['?', '@'])
+        && (VIDEO.contains(&address.extension().as_str())
+            || (!stem.is_empty() && stem.bytes().all(|byte| byte.is_ascii_digit())));
+    if !is_file {
+        return address.host();
+    }
     let part = percent_encoding::percent_decode_str(&part)
         .decode_utf8_lossy()
         .into_owned();
@@ -540,6 +567,10 @@ fn last_part(address: &Address) -> String {
     }
 }
 
+const VIDEO: [&str; 12] = [
+    "mp4", "mkv", "avi", "mov", "m4v", "wmv", "flv", "webm", "mpg", "mpeg", "ogv", "divx",
+];
+
 fn kind(address: &Address, pending: &Pending) -> Kind {
     let path = address.segments();
     let has = |part: &str| {
@@ -548,21 +579,7 @@ fn kind(address: &Address, pending: &Pending) -> Kind {
             .skip(1)
             .any(|segment| segment.eq_ignore_ascii_case(part))
     };
-    let file = matches!(
-        address.extension().as_str(),
-        "mp4"
-            | "mkv"
-            | "avi"
-            | "mov"
-            | "m4v"
-            | "wmv"
-            | "flv"
-            | "webm"
-            | "mpg"
-            | "mpeg"
-            | "ogv"
-            | "divx"
-    );
+    let file = VIDEO.contains(&address.extension().as_str());
     if has("series") || (file && is_episode(&pending.name)) {
         Kind::Episode
     } else if has("movie") || file || (pending.described && pending.seconds > 0.0) {
@@ -668,6 +685,35 @@ mod tests {
             "http://a.example/series/u/p/3.mp4"
         );
         assert_eq!(list.skipped, Skipped::default());
+    }
+
+    #[test]
+    fn a_login_in_a_text_of_the_list_never_shows() {
+        let list = read(concat!(
+            "#EXTM3U\n",
+            "#EXTINF:-1 tvg-id=\"http://USER:SECRET@h.example/x\" tvg-name=\"http://h.example/live/USER/SECRET/9.ts\" ",
+            "group-title=\"http://h.example/get.php?username=USER&password=SECRET\" ",
+            "catchup=\"default\" catchup-source=\"http://h.example/a?password=SECRET&utc={utc}\",http://USER:SECRET@h.example/live/1.ts\n",
+            "#EXTVLCOPT:http-referrer=http://r.example/?token=SECRET\n",
+            "http://h.example/live/USER/SECRET/1.ts\n",
+            "#EXTINF:-1,see USER:SECRET@h.example or h.example/get.php?username=USER&password=SECRET\n",
+            "http://h.example/live/USER/SECRET/2.ts\n",
+            "#EXTINF:-1\nhttp://h.example/play/SECRET\n",
+            "#EXTINF:-1\nhttp://h.example/USER/SECRET.m3u8\n",
+            "#EXTINF:-1\nhttp://USER:SECRET@h.example/\n",
+            "#EXTINF:-1\nhttp://h.example/live/USER/SECRET/3.ts?token=SECRET\n",
+        ));
+        let mut shown = format!("{list:?}");
+        for entry in &list.entries {
+            shown.push_str(&entry.name);
+            shown.push_str(&entry.guide);
+        }
+        for group in &list.groups {
+            shown.push_str(group);
+        }
+        assert!(list.entries.len() >= 6);
+        assert!(!shown.contains("SECRET"), "{shown}");
+        assert!(!shown.contains("USER"), "{shown}");
     }
 
     #[test]

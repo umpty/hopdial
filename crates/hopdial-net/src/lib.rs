@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 pub use download::{Download, DownloadError};
 pub use relay::{Relay, Report, Wish};
-pub use web::{Reach, Web};
+pub use web::{Limits, Reach, Web};
 
 /// The connections of the program, with the threads that serve them.
 pub struct Net {
@@ -26,11 +26,19 @@ pub struct Net {
 impl Net {
     /// Starts the threads and the relay. `report` is called from one of them.
     pub fn start(report: impl Fn(Report) + Send + Sync + 'static) -> io::Result<Self> {
+        Self::start_with(Limits::default(), report)
+    }
+
+    /// The same with other limits, for tests that cannot wait.
+    pub fn start_with(
+        limits: Limits,
+        report: impl Fn(Report) + Send + Sync + 'static,
+    ) -> io::Result<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()?;
-        let web = Arc::new(Web::new()?);
+        let web = Arc::new(Web::with(limits)?);
         let relay = runtime.block_on(Relay::start(Arc::clone(&web), report))?;
         Ok(Self {
             runtime,

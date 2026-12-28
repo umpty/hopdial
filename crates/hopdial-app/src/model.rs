@@ -605,7 +605,7 @@ impl Model {
             .find(|source| source.number == shelf.number)
             .map_or(0, |source| source.shift);
         let channel = shelf.guide.as_ref()?.find(&entry.guide, &entry.name)?;
-        Some((channel, i64::from(entry.shift + own) * 60))
+        Some((channel, (i64::from(entry.shift) + i64::from(own)) * 60))
     }
 
     /// The programmes of a channel, from as far back as the provider keeps them.

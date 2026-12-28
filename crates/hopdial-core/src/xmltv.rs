@@ -80,7 +80,15 @@ pub fn read(
     source: impl BufRead,
     take: impl FnMut(Item) -> io::Result<()>,
 ) -> Result<Report, GuideError> {
-    let mut source = source.take(LARGEST);
+    read_at_most(source, LARGEST, take)
+}
+
+fn read_at_most(
+    source: impl BufRead,
+    largest: u64,
+    take: impl FnMut(Item) -> io::Result<()>,
+) -> Result<Report, GuideError> {
+    let mut source = source.take(largest);
     let mut piece = Vec::new();
     let mut reader = Reader {
         take,
@@ -176,7 +184,7 @@ impl<F: FnMut(Item) -> io::Result<()>> Reader<F> {
             }
             (Field::Part, Some((programme, _)), _) => programme.part = text::name(&self.collected),
             (Field::Description, Some((programme, _)), _) => {
-                programme.description = text::line(&self.collected, LONGEST_TEXT);
+                programme.description = text::shown(&self.collected, LONGEST_TEXT);
             }
             _ => {}
         }
@@ -237,15 +245,58 @@ impl<F: FnMut(Item) -> io::Result<()>> Reader<F> {
     }
 }
 
+/// What is known of the piece that is being read, so that a tag full of brackets is not read again at every one.
+#[derive(Default)]
+struct Seen {
+    bang: Option<usize>,
+    lt: Option<usize>,
+    quotes: usize,
+    counted: usize,
+}
+
+impl Seen {
+    /// Takes in what was added to the piece from `before` on.
+    fn scan(&mut self, piece: &[u8], before: usize) {
+        if self.bang.is_none() {
+            let from = before.saturating_sub(1);
+            self.bang = memchr::memmem::find(&piece[from..], b"<!").map(|place| from + place);
+        }
+        if let Some(place) = memchr::memrchr(b'<', &piece[before..]) {
+            self.lt = Some(before + place);
+            self.counted = before + place;
+            self.quotes = 0;
+        }
+        if self.lt.is_some() {
+            self.quotes += memchr::memchr_iter(b'"', &piece[self.counted..]).count();
+            self.counted = piece.len();
+        }
+    }
+
+    /// Where the tag at the end of a piece starts. What looks like one inside of a comment or literal text is none.
+    fn start(&self, piece: &[u8]) -> Option<usize> {
+        match self.bang {
+            Some(first)
+                if piece[first..].starts_with(b"<![CDATA[")
+                    || piece[first..].starts_with(b"<!--") =>
+            {
+                Some(first)
+            }
+            _ => self.lt,
+        }
+    }
+}
+
 /// Reads up to the end of the next tag. Gives where in `piece` the tag is, without its brackets, so it never starts at 0.
 fn next_piece(source: &mut impl BufRead, piece: &mut Vec<u8>) -> Option<std::ops::Range<usize>> {
     loop {
         piece.clear();
+        let mut seen = Seen::default();
         loop {
             let room = (2 * LONGEST_PIECE).saturating_sub(piece.len());
             if room == 0 {
                 break;
             }
+            let before = piece.len();
             // A source that breaks off is an end like any other.
             let count = source
                 .by_ref()
@@ -255,10 +306,11 @@ fn next_piece(source: &mut impl BufRead, piece: &mut Vec<u8>) -> Option<std::ops
             if count == 0 {
                 return None;
             }
+            seen.scan(piece, before);
             if piece.last() != Some(&b'>') {
                 continue;
             }
-            let Some(start) = opening(piece) else {
+            let Some(start) = seen.start(piece) else {
                 continue;
             };
             let tag = &piece[start..];
@@ -267,25 +319,13 @@ fn next_piece(source: &mut impl BufRead, piece: &mut Vec<u8>) -> Option<std::ops
             } else if tag.starts_with(b"<!--") {
                 tag.len() >= 7 && tag.ends_with(b"-->")
             } else {
-                tag.len() > LONGEST_PIECE
-                    || memchr::memchr_iter(b'"', tag).count().is_multiple_of(2)
+                tag.len() > LONGEST_PIECE || seen.quotes.is_multiple_of(2)
             };
             if is_whole {
                 return Some(start + 1..piece.len() - 1);
             }
         }
     }
-}
-
-/// Where the tag at the end of a piece starts. What looks like one inside of a comment or literal text is none.
-fn opening(piece: &[u8]) -> Option<usize> {
-    let first = memchr::memmem::find(piece, b"<!");
-    if let Some(first) = first
-        && (piece[first..].starts_with(b"<![CDATA[") || piece[first..].starts_with(b"<!--"))
-    {
-        return Some(first);
-    }
-    memchr::memrchr(b'<', piece)
 }
 
 fn push_limited(collected: &mut String, words: &str) {
@@ -463,6 +503,29 @@ mod tests {
                 is_cut_off: false
             }
         );
+    }
+
+    #[test]
+    fn a_login_in_a_guide_never_shows() {
+        let (items, _) = all(br#"<tv><channel id="http://USER:SECRET@h.example/x"><display-name>http://h.example/live/USER/SECRET/1.ts</display-name></channel>
+            <programme start="20261225183000" channel="a"><title>Go to http://USER:SECRET@h.example/?password=SECRET</title>
+            <sub-title>h.example/get.php?username=USER&amp;password=SECRET</sub-title>
+            <desc>Log in at https://h.example/live/USER/SECRET/1.ts now</desc></programme></tv>"#);
+        let shown = format!("{items:?}");
+        assert!(
+            !shown.contains("SECRET") && !shown.contains("USER"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_guide_of_endless_size_is_refused() {
+        let head = io::Cursor::new(b"<tv><channel id='a'/>".to_vec());
+        let source = io::BufReader::new(head.chain(io::repeat(b' ').take(1 << 20)));
+        assert!(matches!(
+            read_at_most(source, 1 << 16, |_| Ok(())),
+            Err(GuideError::TooLarge)
+        ));
     }
 
     #[test]

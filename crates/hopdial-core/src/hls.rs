@@ -4,10 +4,13 @@
 //! a redirect may lead to is decided in one place, and no login gets into the engine.
 
 use crate::address::Address;
+use crate::text;
 
 /// The largest playlist that is read, in bytes.
 pub const LARGEST: usize = 8 * 1024 * 1024;
 const MOST_PARTS: usize = 100_000;
+/// The most qualities of one stream that are looked at.
+pub const MOST_QUALITIES: usize = 64;
 
 /// What a playlist names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +76,7 @@ fn place(line: &str, name: &str) -> Option<(usize, usize)> {
 pub fn qualities(text: &str) -> Vec<Quality> {
     text.lines()
         .filter(|line| line.starts_with("#EXT-X-STREAM-INF:"))
+        .take(MOST_QUALITIES)
         .map(|line| Quality {
             bandwidth: attribute(line, "BANDWIDTH")
                 .and_then(|value| value.parse().ok())
@@ -104,6 +108,19 @@ pub fn choose(qualities: &[Quality], highest: u32) -> usize {
         .map_or(0, |(place, _)| place)
 }
 
+/// Writes a line that the engine needs as it is, without anything that could name an address or a login.
+fn keep(result: &mut String, tag: &str, line: &str) {
+    if tag == "#EXTINF" {
+        // The title is for people, and the engine shows it where it can be read.
+        let length = line.split(',').next().unwrap_or_default();
+        result.push_str(&text::scrub(length));
+        result.push(',');
+    } else {
+        result.push_str(&text::scrub(line));
+    }
+    result.push('\n');
+}
+
 /// Writes a playlist again with every address replaced by what `replace` makes of it. Of a playlist with qualities only
 /// the one at `quality` stays, with the sound and the subtitles that belong to it.
 pub fn rewrite(
@@ -115,6 +132,7 @@ pub fn rewrite(
     let streams: Vec<&str> = text
         .lines()
         .filter(|line| line.starts_with("#EXT-X-STREAM-INF:"))
+        .take(MOST_QUALITIES)
         .collect();
     let chosen = streams.get(quality).or(streams.first()).copied();
     let groups: Vec<&str> = ["AUDIO", "SUBTITLES"]
@@ -154,7 +172,7 @@ pub fn rewrite(
                 keeps = stream == wanted;
                 stream += 1;
                 if keeps {
-                    result.push_str(line);
+                    result.push_str(&text::scrub(line));
                     result.push('\n');
                 }
                 continue;
@@ -188,8 +206,7 @@ pub fn rewrite(
             | "#EXT-X-PROGRAM-DATE-TIME"
             | "#EXT-X-INDEPENDENT-SEGMENTS"
             | "#EXT-X-START" => {
-                result.push_str(line);
-                result.push('\n');
+                keep(&mut result, tag, line);
                 continue;
             }
             _ => continue,
@@ -198,13 +215,13 @@ pub fn rewrite(
             let Ok(address) = base.join(line[start..end].trim_matches('"')) else {
                 continue;
             };
-            result.push_str(&line[..start]);
+            result.push_str(&text::scrub(&line[..start]));
             result.push('"');
             result.push_str(&replace(address, part));
             result.push('"');
-            result.push_str(&line[end..]);
+            result.push_str(&text::scrub(&line[end..]));
         } else {
-            result.push_str(line);
+            result.push_str(&text::scrub(line));
         }
         result.push('\n');
     }
@@ -311,6 +328,33 @@ mod tests {
         );
         assert_eq!(text.unwrap().lines().count(), 4);
         assert_eq!(rewritten(QUALITIES, 9).1.len(), 2);
+    }
+
+    #[test]
+    fn what_the_engine_gets_holds_no_login() {
+        let text = concat!(
+            "#EXTM3U\n#EXT-X-PROGRAM-DATE-TIME:http://USER:SECRET@h.example/x\n",
+            "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"http://USER:SECRET@h.example/x\",URI=\"a.m3u8\"\n",
+            "#EXT-X-STREAM-INF:BANDWIDTH=1,NAME=\"https://h.example/live/USER/SECRET/1.ts\",AUDIO=\"a\"\n1.m3u8\n",
+            "#EXTINF:4,http://USER:SECRET@h.example/?password=SECRET\n2.ts\n",
+        );
+        for text in [text, &text.replace("#EXT-X-STREAM-INF", "#EXT-X-ALIEN")] {
+            let (result, _) = rewritten(text, 0);
+            let result = result.unwrap();
+            assert!(
+                !result.contains("SECRET") && !result.contains("USER"),
+                "{result}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_playlist_cannot_name_endless_qualities() {
+        let text = "#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1x1\nx.m3u8\n".repeat(100_000);
+        assert!(qualities(&text).len() <= 64);
+        let (result, found) = rewritten(&text, 63);
+        assert!(result.is_ok());
+        assert_eq!(found.len(), 1);
     }
 
     #[test]

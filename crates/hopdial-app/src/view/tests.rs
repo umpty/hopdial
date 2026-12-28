@@ -469,3 +469,14 @@ fn the_command_line_names_a_list_a_stream_or_a_file() {
         Some("There is no such file")
     );
 }
+
+#[test]
+fn a_list_of_fifty_thousand_lays_out_only_the_rows_that_are_seen() {
+    let mut stand = Stand::new();
+    stand.add_big_list();
+    let mut harness = window(stand, Theme::Light, FIRST);
+    harness.run_steps(4);
+    let rows = harness.query_all_by_role(Role::ListBoxOption).count();
+    assert!((1..120).contains(&rows), "{rows} rows were laid out");
+    assert_eq!(harness.state().stand.model.rows.len(), 50_000);
+}

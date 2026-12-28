@@ -15,7 +15,7 @@ use hopdial_net::{Download, DownloadError, Reach, Web};
 
 use crate::files::{Files, write};
 
-const LARGEST_LIST: u64 = 512 * 1024 * 1024;
+const LARGEST_LIST: u64 = 192 * 1024 * 1024;
 /// What a server with a login answers is read as a whole.
 const LARGEST_ANSWER: u64 = 128 * 1024 * 1024;
 const LARGEST_GUIDE: u64 = 2 * 1024 * 1024 * 1024;
@@ -299,6 +299,10 @@ const KINDS: [(Kind, &str); 3] = [
 
 fn read_list(path: &Path, base: Option<&Address>) -> Result<Playlist, String> {
     let file = File::open(path).map_err(|error| error.to_string())?;
+    let length = file.metadata().map_err(|error| error.to_string())?.len();
+    if length > LARGEST_LIST {
+        return Err("The list is too large".to_owned());
+    }
     let mut bytes = Vec::new();
     file.take(LARGEST_LIST)
         .read_to_end(&mut bytes)
@@ -359,5 +363,19 @@ fn build_guide(parts: &[PathBuf], wanted: &Wanted, path: &Path) -> Result<usize,
         (Err(_), Some(problem)) => Err(problem),
         (Err(error), None) => Err(format!("Cannot be stored: {error}")),
         (Ok(()), _) => Ok(count),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_beyond_the_largest_is_refused_and_not_cut_off() {
+        let folder = crate::model::tests::Folder::new();
+        let path = folder.path().join("large.m3u");
+        let file = File::create(&path).unwrap();
+        file.set_len(LARGEST_LIST + 1).unwrap();
+        assert_eq!(read_list(&path, None).unwrap_err(), "The list is too large");
     }
 }

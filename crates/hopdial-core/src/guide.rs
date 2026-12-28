@@ -417,7 +417,7 @@ impl<R: Read + Seek> Guide<R> {
             stop: i64::from(record.stop),
             title: text::name(&text::decode(&words[..title])),
             part: text::name(&text::decode(&words[title..title + part])),
-            description: text::line(&text::decode(&words[title + part..]), 2_000),
+            description: text::shown(&text::decode(&words[title + part..]), 2_000),
         })
     }
 }

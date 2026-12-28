@@ -68,3 +68,21 @@ fn says_when_there_is_no_screen() {
         "hopdial: There is no screen to open a window on\n"
     );
 }
+
+#[test]
+fn an_unexpected_argument_never_echoes_a_login() {
+    for arguments in [
+        &[
+            "one",
+            "http://user:SECRET@tv.example/get.php?password=SECRET",
+        ][..],
+        &["--url=http://user:SECRET@tv.example/"],
+        &["--", "one", "http://tv.example/live/user/SECRET/1.ts"],
+    ] {
+        let refused = run(arguments);
+        assert_eq!(refused.status.code(), Some(2));
+        let words = text(&refused.stderr);
+        assert!(words.starts_with("hopdial: unexpected argument"), "{words}");
+        assert!(!words.contains("SECRET"), "{words}");
+    }
+}

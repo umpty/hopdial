@@ -84,9 +84,70 @@ pub fn line(text: &str, longest: usize) -> String {
     result
 }
 
+/// One line that is safe to show, with every address in it cut back to its scheme and host: lists and guides of
+/// strangers write the address of a stream, with its login, where a name should be.
+pub fn shown(text: &str, longest: usize) -> String {
+    let line = line(text, longest);
+    if line.contains(['/', '@', '?']) {
+        scrub(&line)
+    } else {
+        line
+    }
+}
+
 /// The name of a channel, a group or a programme.
 pub fn name(text: &str) -> String {
-    line(text, LONGEST_NAME)
+    shown(text, LONGEST_NAME)
+}
+
+const SECRET_PATHS: [&str; 4] = ["/live/", "/movie/", "/series/", "/timeshift/"];
+
+/// Cuts every address in a text back to scheme and host, and drops what looks like a login without a scheme.
+pub fn scrub(text: &str) -> String {
+    if !text.contains(['/', '@', '?']) {
+        return text.to_owned();
+    }
+    let mut result = String::with_capacity(text.len());
+    for token in text.split_inclusive(char::is_whitespace) {
+        let word = token.trim_end_matches(char::is_whitespace);
+        result.push_str(&scrub_word(word, 0));
+        result.push_str(&token[word.len()..]);
+    }
+    result
+}
+
+fn scrub_word(word: &str, depth: u32) -> String {
+    if let Some(place) = word.find("://") {
+        let after = place + 3;
+        let end = word[after..]
+            .find(['"', '\'', '<', '>', '\u{201c}', '\u{201d}'])
+            .map_or(word.len(), |found| after + found);
+        let authority = word[after..end]
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or_default();
+        let host = authority.rsplit('@').next().unwrap_or_default();
+        let mut result = format!("{}://{host}", &word[..place]);
+        if depth < 8 {
+            result.push_str(&scrub_word(&word[end..], depth + 1));
+        }
+        return result;
+    }
+    let before = word.split(['?', '/']).next().unwrap_or_default();
+    if let Some((login, host)) = before.rsplit_once('@')
+        && login.contains(':')
+    {
+        return host.to_owned();
+    }
+    if let Some((_, query)) = word.split_once('?')
+        && query.contains('=')
+    {
+        return before.to_owned();
+    }
+    if SECRET_PATHS.iter().any(|path| word.contains(path)) {
+        return word.split('/').next().unwrap_or_default().to_owned();
+    }
+    word.to_owned()
 }
 
 /// The form in which texts are compared: lower case, without accents.
@@ -132,6 +193,27 @@ mod tests {
         assert_eq!(name("  a\u{202e}b\r\n\tc\u{1b}[31m \u{200b} "), "ab c[31m");
         assert_eq!(name(&"x ".repeat(500)).chars().count(), LONGEST_NAME - 1);
         assert_eq!(name("\u{0}\n"), "");
+    }
+
+    #[test]
+    fn an_address_in_a_name_shows_only_its_host() {
+        for (text, shown) in [
+            (
+                "http://u:p@h.example:80/live/u/p/1.ts?x=1",
+                "http://h.example:80",
+            ),
+            ("Go: HTTPS://h.example/a b", "Go: HTTPS://h.example b"),
+            ("NAME=\"http://u:p@h/x\",X", "NAME=\"http://h\",X"),
+            ("a http:\u{200b}//u:p@h/x", "a http://h"),
+            ("u:p@h.example/x", "h.example"),
+            ("get.php?username=u&password=p", "get.php"),
+            ("h.example/live/u/p/1.ts", "h.example"),
+            ("mail me@h.example now? yes", "mail me@h.example now? yes"),
+            ("http://a/http://b/http://c@d/", "http://a"),
+            ("plain name", "plain name"),
+        ] {
+            assert_eq!(name(text), shown, "{text}");
+        }
     }
 
     #[test]
