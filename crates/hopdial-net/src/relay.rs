@@ -22,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::live::Packets;
 use crate::request::{self, Request};
-use crate::web::{Ask, Reach, SILENCE, Web, fault};
+use crate::web::{Ask, Reach, Web, fault};
 
 const HEAD_TIME: Duration = Duration::from_secs(5);
 const SETTLE: Duration = Duration::from_millis(30);
@@ -32,6 +32,8 @@ const LARGEST_SEGMENT: usize = 128 * 1024 * 1024;
 const MOST_ATTEMPTS: u32 = 7;
 /// Pieces of a live stream that were not named for this long are forgotten.
 const FORGET: Duration = Duration::from_secs(300);
+/// The most pieces and playlists of one stream that are remembered.
+const MOST_NAMED: usize = 100_000;
 
 /// Something that happened to a stream. The number is the one [`Relay::open`] gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -375,13 +377,13 @@ impl Inner {
         let line = self.line().await?;
         let range = request.range.as_deref().filter(|_| !show.wish.is_live);
         let (mut response, place) = self.begin(show, range).await?;
-        let start = first(&mut response).await?;
+        let start = first(&mut response, self.web.limits().silence).await?;
         if range.is_some() && request.from.is_some_and(|from| from > 0) {
             return self.file(show, request, response, start, out).await;
         }
         match sniff::sniff(&start) {
             Content::Playlist => {
-                let text = whole(response, start).await?;
+                let text = whole(response, start, self.web.limits().head).await?;
                 drop(line);
                 self.write_playlist(show, &text, &place, out).await
             }
@@ -430,7 +432,7 @@ impl Inner {
                 attempts += 1;
                 let again = async {
                     let (mut response, _) = self.ask(show, &show.wish.address, None).await?;
-                    let start = first(&mut response).await?;
+                    let start = first(&mut response, self.web.limits().silence).await?;
                     match sniff::sniff(&start) {
                         Content::Transport(skip) => Ok((response, start.slice(skip..))),
                         Content::Nothing => Err(Fault::Refused(0)),
@@ -476,13 +478,13 @@ impl Inner {
         // This counts what is still to come, so what was read to tell what it is has to be added.
         let length = response
             .content_length()
-            .map(|length| length + start.len() as u64);
+            .map(|length| length.saturating_add(start.len() as u64));
         let mut place = if is_part {
             request.from.unwrap_or(0)
         } else {
             0
         };
-        let end = length.map(|length| place + length);
+        let end = length.map(|length| place.saturating_add(length));
         let status = if is_part {
             "206 Partial Content"
         } else {
@@ -506,7 +508,7 @@ impl Inner {
         let mut attempts = 0;
         loop {
             let before = place;
-            place += copy(&mut response, start, out).await?;
+            place = place.saturating_add(copy(&mut response, start, out).await?);
             let Some(end) = end.filter(|end| place < *end) else {
                 return Ok(());
             };
@@ -543,11 +545,11 @@ impl Inner {
     ) -> Result<(), Stop> {
         let line = self.line().await?;
         let (mut response, place) = self.ask(show, address, None).await?;
-        let start = first(&mut response).await?;
+        let start = first(&mut response, self.web.limits().silence).await?;
         if sniff::sniff(&start) != Content::Playlist {
             return Err(Fault::NotMedia.into());
         }
-        let text = whole(response, start).await?;
+        let text = whole(response, start, self.web.limits().head).await?;
         drop(line);
         self.write_playlist(show, &text, &place, out).await
     }
@@ -698,13 +700,47 @@ impl Parts {
         self.named.retain(|_, named| {
             named.part == Part::Playlist || now.duration_since(named.seen) < FORGET
         });
+        if self.named.len() > MOST_NAMED {
+            // A stream that names new pieces at every turn would fill the memory. The oldest go first.
+            let mut order: Vec<(Instant, u64)> = self
+                .named
+                .iter()
+                .map(|(number, named)| (named.seen, *number))
+                .collect();
+            order.sort_unstable();
+            for (_, number) in &order[..order.len() - MOST_NAMED] {
+                self.named.remove(number);
+            }
+        }
         self.numbers
             .retain(|_, number| self.named.contains_key(number));
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stream_cannot_name_pieces_without_end() {
+        let mut parts = Parts::default();
+        let now = Instant::now();
+        for number in 0..(2 * MOST_NAMED) {
+            let address = Address::new(&format!("http://a.example/{number}.ts")).unwrap();
+            parts.number(address, Part::Segment, now);
+            if number % 1000 == 0 {
+                let address = Address::new(&format!("http://a.example/{number}.m3u8")).unwrap();
+                parts.number(address, Part::Playlist, now);
+            }
+        }
+        parts.forget(now);
+        assert!(parts.named.len() <= MOST_NAMED);
+        assert_eq!(parts.numbers.len(), parts.named.len());
+    }
+}
+
 /// The first bytes of an answer: enough to tell what it is.
-async fn first(response: &mut Response) -> Result<Bytes, Fault> {
+async fn first(response: &mut Response, silence: Duration) -> Result<Bytes, Fault> {
     let mut start = BytesMut::new();
     let fill = async {
         while start.len() < sniff::ENOUGH {
@@ -716,20 +752,26 @@ async fn first(response: &mut Response) -> Result<Bytes, Fault> {
         }
         Ok(())
     };
-    tokio::time::timeout(SILENCE, fill)
+    tokio::time::timeout(silence, fill)
         .await
         .map_err(|_| Fault::Silent)??;
     Ok(start.freeze())
 }
 
-async fn whole(mut response: Response, start: Bytes) -> Result<String, Fault> {
+async fn whole(mut response: Response, start: Bytes, within: Duration) -> Result<String, Fault> {
     let mut bytes = BytesMut::from(&start[..]);
-    while let Some(piece) = response.chunk().await.map_err(|error| fault(&error))? {
-        bytes.extend_from_slice(&piece);
-        if bytes.len() > hls::LARGEST {
-            return Err(Fault::NotMedia);
+    let read = async {
+        while let Some(piece) = response.chunk().await.map_err(|error| fault(&error))? {
+            bytes.extend_from_slice(&piece);
+            if bytes.len() > hls::LARGEST {
+                return Err(Fault::NotMedia);
+            }
         }
-    }
+        Ok(())
+    };
+    tokio::time::timeout(within, read)
+        .await
+        .map_err(|_| Fault::Silent)??;
     Ok(hopdial_core::text::decode(&bytes))
 }
 

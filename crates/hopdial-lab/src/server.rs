@@ -24,11 +24,24 @@ pub enum Behaviour {
     Empty,
     /// Leads to another address.
     Redirect(&'static str),
+    /// Takes the request and never answers.
+    Hang,
+    /// Answers with a head that promises much, and then sends nothing.
+    Stall,
+    /// Sends one byte every so many milliseconds for ever, after a good head.
+    Trickle(u64),
+    /// Sends bytes without end as fast as they are taken, after a good head without a length.
+    Endless,
+    /// Answers with a head that has this many bytes of headers.
+    Headers(usize),
+    /// Sends the start of a playlist, and then a byte every so many milliseconds for ever.
+    PlaylistTrickle(u64),
 }
 
 struct Shared {
     streams: Mutex<Vec<(String, Behaviour)>>,
     files: Mutex<Vec<(String, Arc<[u8]>)>>,
+    packed: Mutex<Vec<String>>,
     /// How many bytes of a file are sent before the connection breaks.
     breaks: AtomicUsize,
     media: Mutex<Option<(&'static [u8], u64)>>,
@@ -67,6 +80,7 @@ impl Lab {
         let shared = Arc::new(Shared {
             streams: Mutex::default(),
             files: Mutex::default(),
+            packed: Mutex::default(),
             breaks: AtomicUsize::new(usize::MAX),
             media: Mutex::default(),
             limit: AtomicUsize::new(usize::MAX),
@@ -115,6 +129,12 @@ impl Lab {
         let mut files = lock(&self.shared.files);
         files.retain(|(known, _)| known != path);
         files.push((path.to_owned(), bytes.into()));
+    }
+
+    /// Adds a file that is sent as it is, and said to be packed with gzip.
+    pub fn packed(&self, path: &str, bytes: impl Into<Arc<[u8]>>) {
+        self.file(path, bytes);
+        lock(&self.shared.packed).push(path.to_owned());
     }
 
     /// Breaks every connection for a file after this many bytes.
@@ -201,12 +221,17 @@ impl Shared {
             return head(&mut out, 404, "text/plain", Some(0), "");
         };
         let Some((from, to)) = range else {
+            let more = if lock(&self.packed).contains(&path) {
+                "Content-Encoding: gzip\r\n"
+            } else {
+                "Accept-Ranges: bytes\r\n"
+            };
             head(
                 &mut out,
                 200,
                 "application/octet-stream",
                 Some(file.len()),
-                "Accept-Ranges: bytes\r\n",
+                more,
             )?;
             return self.pass(&mut out, &file);
         };
@@ -248,6 +273,45 @@ impl Shared {
                     &format!("Location: {to}\r\n"),
                 );
             }
+            Behaviour::Hang => return self.wait(out),
+            Behaviour::Stall => {
+                head(out, 200, "video/mp2t", Some(usize::MAX / 2), "")?;
+                return self.wait(out);
+            }
+            Behaviour::Trickle(milliseconds) => {
+                head(out, 200, "video/mp2t", None, "")?;
+                while !self.stop.load(Ordering::Relaxed) {
+                    out.write_all(&[0x47])?;
+                    thread::sleep(Duration::from_millis(milliseconds));
+                }
+                return Ok(());
+            }
+            Behaviour::Endless => {
+                head(out, 200, "application/octet-stream", None, "")?;
+                let block = [b'a'; 64 * 1024];
+                while !self.stop.load(Ordering::Relaxed) {
+                    out.write_all(&block)?;
+                }
+                return Ok(());
+            }
+            Behaviour::PlaylistTrickle(milliseconds) => {
+                head(out, 200, "application/vnd.apple.mpegurl", None, "")?;
+                out.write_all(b"#EXTM3U\n#EXT-X-TARGETDURATION:4\n")?;
+                out.write_all(format!("#{}\n", " ".repeat(1100)).as_bytes())?;
+                while !self.stop.load(Ordering::Relaxed) {
+                    out.write_all(b"\n")?;
+                    thread::sleep(Duration::from_millis(milliseconds));
+                }
+                return Ok(());
+            }
+            Behaviour::Headers(count) => {
+                let mut more = String::new();
+                while more.len() < count {
+                    more.push_str("X-Filler: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n");
+                }
+                head(out, 200, "video/mp2t", Some(0), &more)?;
+                return Ok(());
+            }
             _ => {}
         }
         let open = self.open.fetch_add(1, Ordering::SeqCst) + 1;
@@ -271,6 +335,17 @@ impl Shared {
             let _ = out.shutdown(std::net::Shutdown::Both);
             result
         })
+    }
+
+    fn wait(&self, out: &mut TcpStream) -> io::Result<()> {
+        out.set_read_timeout(Some(Duration::from_millis(100)))?;
+        while !self.stop.load(Ordering::Relaxed) {
+            let mut byte = [0];
+            if io::Read::read(out, &mut byte).is_ok_and(|count| count == 0) {
+                break;
+            }
+        }
+        Ok(())
     }
 
     fn send(

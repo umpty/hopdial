@@ -1,5 +1,6 @@
 use std::io::Write;
 use std::sync::Arc;
+use std::time::Instant;
 
 use hopdial_core::address::Address;
 use hopdial_core::playlist::Headers;
@@ -53,7 +54,9 @@ impl Web {
         let stop = self.turn(&origin, what.is_patient).await;
         let result = tokio::select! {
             () = stop.cancelled() => Err(DownloadError::Displaced),
-            result = self.copy(what, into, &mut progress) => result,
+            result = tokio::time::timeout(self.limits().download, self.copy(what, into, &mut progress)) => {
+                result.unwrap_or(Err(DownloadError::Fault(Fault::Silent)))
+            }
         };
         self.finished(&stop);
         result
@@ -80,6 +83,7 @@ impl Web {
             return Err(DownloadError::TooLarge);
         }
         let mut length = 0;
+        let start = Instant::now();
         while let Some(piece) = response
             .chunk()
             .await
@@ -88,6 +92,15 @@ impl Web {
             length += piece.len() as u64;
             if length > what.largest {
                 return Err(DownloadError::TooLarge);
+            }
+            let limits = self.limits();
+            let seconds = start.elapsed().as_secs_f64();
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "a rate does not need every digit"
+            )]
+            if start.elapsed() > limits.grace && (length as f64) < seconds * limits.slowest as f64 {
+                return Err(DownloadError::Fault(Fault::Silent));
             }
             into.write_all(&piece).map_err(DownloadError::Storage)?;
             progress(length);

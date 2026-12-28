@@ -16,11 +16,38 @@ use reqwest::{Client, Response, StatusCode};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-const CONNECT: Duration = Duration::from_secs(8);
-/// How long nothing may arrive before a connection counts as broken.
-pub(crate) const SILENCE: Duration = Duration::from_secs(10);
 const MOST_REDIRECTS: usize = 8;
 const OWN_NAME: &str = concat!("hopdial/", env!("CARGO_PKG_VERSION"));
+
+/// How long things may take. Nothing waits for ever, whatever the other side does.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// Until a connection is made.
+    pub connect: Duration,
+    /// How long nothing may arrive before a connection counts as broken.
+    pub silence: Duration,
+    /// Until the answer begins, all redirects together, and for a playlist of a stream to arrive whole.
+    pub head: Duration,
+    /// For something that is fetched whole, from the first request to the last byte.
+    pub download: Duration,
+    /// How long a download may go on without being as fast as `slowest`.
+    pub grace: Duration,
+    /// The least bytes a second that a download may average once `grace` is over.
+    pub slowest: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            connect: Duration::from_secs(8),
+            silence: Duration::from_secs(10),
+            head: Duration::from_secs(40),
+            download: Duration::from_mins(30),
+            grace: Duration::from_secs(30),
+            slowest: 2048,
+        }
+    }
+}
 
 /// Where a request may lead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +103,7 @@ pub(crate) struct Ask<'ask> {
 
 /// Makes requests.
 pub struct Web {
+    limits: Limits,
     anywhere: Client,
     internet: Client,
     /// The host of the stream that is open, which goes before everything else.
@@ -88,16 +116,22 @@ pub struct Web {
 impl Web {
     /// Prepares the two clients.
     pub fn new() -> io::Result<Self> {
+        Self::with(Limits::default())
+    }
+
+    /// The same with other limits.
+    pub fn with(limits: Limits) -> io::Result<Self> {
         let builder = || {
             Client::builder()
-                .connect_timeout(CONNECT)
-                .read_timeout(SILENCE)
+                .connect_timeout(limits.connect)
+                .read_timeout(limits.silence)
                 .redirect(Policy::none())
                 .pool_max_idle_per_host(1)
                 .pool_idle_timeout(Duration::from_secs(4))
                 .user_agent(OWN_NAME)
         };
         Ok(Self {
+            limits,
             anywhere: builder().build().map_err(|error| cause(&error))?,
             internet: builder()
                 .dns_resolver(Arc::new(InternetOnly))
@@ -109,8 +143,18 @@ impl Web {
         })
     }
 
+    pub(crate) fn limits(&self) -> &Limits {
+        &self.limits
+    }
+
     /// Asks for something and follows redirects. Gives the answer when it is a success, and where it came from.
     pub(crate) async fn get(&self, ask: &Ask<'_>) -> Result<(Response, Address), Fault> {
+        tokio::time::timeout(self.limits.head, self.follow(ask))
+            .await
+            .unwrap_or(Err(Fault::Silent))
+    }
+
+    async fn follow(&self, ask: &Ask<'_>) -> Result<(Response, Address), Fault> {
         let mut address = ask.address.clone();
         let mut reach = ask.reach;
         for _ in 0..=MOST_REDIRECTS {

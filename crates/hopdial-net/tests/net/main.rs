@@ -10,6 +10,8 @@ use hopdial_core::session::Fault;
 use hopdial_lab::{Behaviour, Lab};
 use hopdial_net::{Download, DownloadError, Net, Reach, Report, Wish};
 
+mod hang;
+
 const LONG: Duration = Duration::from_secs(60);
 
 /// Two seconds of packets that hold their number.
