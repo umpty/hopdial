@@ -153,7 +153,8 @@ impl Look {
         if self.shape == Shape::Whole && is_still && !self.has_list {
             ui.ctx().set_cursor_icon(egui::CursorIcon::None);
         }
-        if is_shown {
+        // Nothing changes by itself while it is paused, so it is drawn again only when something is done.
+        if is_shown && !model.is_paused {
             ui.ctx().request_repaint_after_secs(0.25);
         }
         // The controls are always there for the keyboard and for screen readers, seen or not.

@@ -52,7 +52,16 @@ shot() { screencapture -x "$out/$1.png"; dismiss; front; }
 alive() { kill -0 "$player" 2> /dev/null; }
 decoder() { pgrep -f "hopdial.app/Contents/MacOS/hopdial-decoder" | head -n 1; }
 usage() { echo "app $(ps -o rss=,time= -p "$player" | tr -s ' ') decoder $(ps -o rss=,time= -p "$(decoder)" | tr -s ' ')"; }
-picture() { "$tools/bright" "$out/$1.png" > /dev/null && echo ok || echo no; }
+look() {
+  for part in 1 2 3; do
+    screencapture -x "$out/$1-$part.png"
+    sleep 0.4
+  done
+  cp "$out/$1-1.png" "$out/$1.png"
+  dismiss
+  front
+}
+picture() { "$tools/bright" "$out/$1"-?.png > /dev/null && echo ok || echo no; }
 wait_title() { for _ in $(seq 1 "${2:-40}"); do case "$(title)" in *"$1"*) return 0 ;; esac; sleep 0.5; done; return 1; }
 spent() {
   ps -o time= -p "$player${decoder_id:+,$decoder_id}" | awk '{ n = split($1, part, ":"); s = 0; for (i = 1; i <= n; i++) s = s * 60 + part[i]; total += s } END { print int(total) }'
@@ -76,17 +85,20 @@ shot list
 sleep 2
 shot list
 echo "list: $(usage)"
+decoder_id=$(decoder)
+idle=$(busy)
+echo "seconds of the processor in ten with a list and nothing playing: $idle"
 
 key $Return
 wait_title "Channel 1" && check ok "Return plays the first channel" || check no "Return plays the first channel"
 sleep 6
-shot channel-1
+look channel-1
 check "$(picture channel-1)" "the picture of channel 1 is there"
 
 key $PageDown
 wait_title "Channel 2" && check ok "Page down goes to channel 2" || check no "Page down goes to channel 2"
 sleep 6
-shot channel-2
+look channel-2
 check "$(picture channel-2)" "the picture of channel 2 is there"
 key $Backspace
 wait_title "Channel 1" && check ok "Backspace goes back to channel 1" || check no "Backspace goes back to channel 1"
@@ -101,7 +113,7 @@ key 115
 key $Return
 wait_title "Channel 1" 20
 sleep 8
-shot after-hopping
+look after-hopping
 check "$(picture after-hopping)" "the picture is there after sixty changes"
 check "$(is alive)" "the program is still there after sixty changes"
 sleep 10
@@ -115,7 +127,9 @@ decoder_id=$(decoder)
 playing=$(busy)
 key $Space
 sleep 4
+echo "before the pause is measured: $(usage)"
 paused=$(busy)
+echo "after: $(usage)"
 [ $((paused * 2)) -lt "$playing" ] || paused=$(busy)
 key $Space
 sleep 2
@@ -139,7 +153,7 @@ sleep 2
 key 36 "command down"
 sleep 3
 [ "$(whole)" = true ] && check ok "Command and Return gives the full screen" || check no "Command and Return gives the full screen"
-shot whole
+look whole
 check "$(picture whole)" "the picture is there in the full screen"
 key $Escape
 sleep 3
@@ -156,7 +170,7 @@ key $Return
 wait_title film 20 && check ok "a file opens by the keyboard" || check no "a file opens by the keyboard"
 key $Space
 sleep 2
-shot film
+look film
 check "$(picture film)" "the picture of the file is there"
 echo "film: $(usage)"
 sleep 1
@@ -223,7 +237,16 @@ if [ "$soak" -gt 0 ]; then
     echo "$minute $(usage)" >> "$out/soak.csv"
   done
   tail -n 3 "$out/soak.csv"
-  shot soaked
+  part=$((soak / 6))
+  for column in 3 6; do
+    ratio=$(awk -v part="$part" -v soak="$soak" -v column="$column" '
+      $1 > 5 && $1 <= 5 + part { early += $column; early_count++ }
+      $1 > soak - part { late += $column; late_count++ }
+      END { if (early_count && late_count) printf "%.3f", (late / late_count) / (early / early_count) }' "$out/soak.csv")
+    echo "memory at the end against the start, column $column: $ratio"
+    awk -v ratio="${ratio:-9}" 'BEGIN { exit !(ratio <= 1.10) }' && check ok "memory is flat (column $column)" || check no "memory is flat (column $column)"
+  done
+  look soaked
   check "$(picture soaked)" "the picture is there after $soak minutes"
   kill "$player" 2> /dev/null
 fi
