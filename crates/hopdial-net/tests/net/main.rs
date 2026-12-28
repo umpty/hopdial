@@ -449,3 +449,50 @@ fn a_picture_waits_until_the_stream_has_ended() {
     drop(stream);
     assert_eq!(net.wait(picture).unwrap().unwrap(), b"a picture");
 }
+
+fn folder(name: &str) -> std::path::PathBuf {
+    let folder = std::env::temp_dir().join(format!("hopdial-net-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("the test is set up right");
+    folder
+}
+
+#[test]
+fn gives_a_file_of_this_machine_in_parts() {
+    let (net, _reports) = net();
+    let folder = folder("file");
+    let path = folder.join("film.bin");
+    let bytes: Vec<u8> = (0..300_000_u32)
+        .map(|number| (number % 251) as u8)
+        .collect();
+    std::fs::write(&path, &bytes).expect("the test is set up right");
+    let (_, address) = net.relay().open_file(path);
+    assert_eq!(body(&address, None), bytes);
+    let (first, others, mut stream) = ask(&address, Some("1000-"));
+    assert!(first.contains("206"), "{first}");
+    assert!(
+        others.contains("Content-Range: bytes 1000-299999/300000"),
+        "{others}"
+    );
+    let mut rest = Vec::new();
+    stream
+        .read_to_end(&mut rest)
+        .expect("the test is set up right");
+    assert_eq!(rest, bytes[1000..]);
+    let (first, _, _) = ask(&address, Some("999999-"));
+    assert!(first.contains("206"), "{first}");
+    std::fs::remove_dir_all(folder).expect("the test is set up right");
+}
+
+#[test]
+fn gives_nothing_that_is_no_file() {
+    let (net, reports) = net();
+    let folder = folder("nofile");
+    let (number, address) = net.relay().open_file(folder.join("missing.bin"));
+    assert!(ask(&address, None).0.contains("404"));
+    assert_eq!(next(&reports), Report::Failed(number, Fault::Gone(404)));
+    let (number, address) = net.relay().open_file(folder.clone());
+    assert!(ask(&address, None).0.contains("404"));
+    assert_eq!(next(&reports), Report::Failed(number, Fault::Damaged));
+    assert!(net.relay().port() > 0);
+    std::fs::remove_dir_all(folder).expect("the test is set up right");
+}

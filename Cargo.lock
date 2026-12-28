@@ -1732,11 +1732,13 @@ dependencies = [
 name = "hopdial-engine"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.4.4",
  "glow",
  "glutin",
  "hopdial-core",
  "hopdial-lab",
  "hopdial-net",
+ "libc",
  "libloading 0.9.1",
  "raw-window-handle",
  "thiserror 2.0.21",
