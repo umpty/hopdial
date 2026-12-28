@@ -19,6 +19,8 @@ On macOS the engine is fetched when a build of exactly [these sources](engine/so
 
 ## Tests
 
+The decoder (`hopdial-decoder`) is a program of its own. `cargo test --workspace` builds it; the tests of `hopdial-app` look for it next to the test programs.
+
 No test shows a window or makes a sound. The engine draws into memory, and the interface is drawn by `egui_kittest`.
 
 ```sh

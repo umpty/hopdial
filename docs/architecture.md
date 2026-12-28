@@ -19,7 +19,7 @@ It talks to nobody else. There is no update check and no telemetry.
 |---|---|---|
 | `hopdial-core` | Everything that decides and touches nothing: lists, logins, the guide, search, addresses of the past, HLS playlists, the clock of a stream, what happens after a break, what is remembered | Nothing of ours |
 | `hopdial-net` | Every connection: downloads, and the relay that gives streams to the engine | `hopdial-core` |
-| `hopdial-engine` | A safe layer over libmpv and OpenGL. With `hopdial-keys` the only one with `unsafe` | Nothing of ours |
+| `hopdial-engine` | A safe layer over libmpv and OpenGL, and on macOS the decoder: the engine in a process of its own, with its rights taken away. With `hopdial-keys` the only one with `unsafe` | Nothing of ours |
 | `hopdial-keys` | Media keys, and what the system shows of what plays | Nothing of ours |
 | `hopdial-app` | The interface, the files, and what holds the rest together | All of the above |
 | `hopdial` | The program: reads its arguments and starts the interface | `hopdial-app` |
@@ -29,7 +29,7 @@ It talks to nobody else. There is no update check and no telemetry.
 
 - The interface thread owns the model, the player and the texture. It never waits for the network or for a list.
 - Two threads of tokio serve every connection. Reading a large list or guide happens there too, marked as blocking.
-- The engine has threads of its own. It wakes the interface thread through a callback that only asks for a new picture.
+- The engine has threads of its own. It wakes the interface thread through a callback that only asks for a new picture. On macOS it is in the decoder, which draws pictures into memory that it shares with the program, three at a time, and says which one is ready. The program asks it things over a pipe and waits at most five seconds, after which the decoder is ended and a new one is started.
 - A thread of its own asks the system to keep the display on. On Linux that goes over D-Bus, where an answer can stay away.
 - Results come back to the interface thread over a channel, and are taken before each time the screen is drawn.
 
@@ -68,7 +68,7 @@ Lists, guides and streams come from strangers.
 | The machine | Lists, guides, JSON, HLS playlists | From bytes to values | Sizes without end, broken encodings, wrong structure | Written in Rust without `unsafe`, with a limit on every size, every count and every wait, and tested with random input and with servers that hang, trickle or never end |
 | The machine | Pictures of channels | From bytes to pixels | A small file that unpacks to gigabytes, or that breaks what unpacks it | Unpacked by Rust without `unsafe` of ours, up to 4096 pixels and 80 MB, in a task that may fail |
 | What is watched | Media keys | From the program to others of the same user | An address or a login shows there | Only the name is given, and nothing from outside is opened |
-| The machine | Streams and files | From bytes to the engine, which is written in C | A fault in a decoder is used to run code | Only known kinds of streams are passed on. A stream that names others is written anew with addresses of the relay, or refused, and the engine opens no file that a stream names. It reads no settings and no scripts. It is not kept apart from the program: a fault in it has the rights of the program |
+| The machine | Streams and files | From bytes to the engine, which is written in C | A fault in a decoder is used to run code | Only known kinds of streams are passed on. A stream that names others is written anew with addresses of the relay, or refused, and the engine opens no file that a stream names. It reads no settings and no scripts. On macOS it is a process of its own (`hopdial-decoder`) that takes its rights away before it reads a byte: it can read no file of the person, write nothing, start no process, and call only the relay. Files that are played are given by the relay. Its answers are read as those of a stranger, with a limit on every size. A decoder that dies or does not answer is replaced. On Linux and Windows the engine is not kept apart yet: a fault in it has the rights of the program |
 | The stream | The relay on this machine | From other programs to the relay | Another program takes the stream | It listens on this machine only, on a port that changes, behind 128 random bits |
 | The account | Two connections at once | From the player to the provider | The provider blocks the account | One place for a connection |
 

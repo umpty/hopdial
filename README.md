@@ -72,6 +72,8 @@ With the keyboard of a Mac it is Command in place of Ctrl.
 - **Pictures of channels** come from where the list says. Those of the provider itself wait until its stream has ended.
 - **Without a video card** the processor draws everything, which takes a whole core. With one it takes little. That was measured in virtual machines, not on many real ones.
 - A list from the internet cannot lead to an address in your own network. A list from a file can.
+- **On macOS the engine is a process of its own** that has no right to read your files, to write, to start programs or to call any address but hopdial's own. A stream that breaks a decoder costs one decoder, which is replaced. Playing a file goes through hopdial. On Linux and Windows the engine runs in the program itself.
+- **On macOS the picture is drawn by the processor** at 2.3 million pixels at most (a bit more than 1080p) and drawn larger by the video card.
 
 ## Configuration
 
@@ -87,4 +89,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[LGPL 2.1 or later](LICENSE). The packages for macOS and Windows hold libmpv under the same licence. It is a file of its own that can be replaced, and [engine](engine) says what it is made from.
+[LGPL 2.1 or later](LICENSE). The packages for macOS and Windows hold libmpv under the same licence. It is a file of its own that can be replaced, and [engine](engine) says what it is made from: mpv and FFmpeg (LGPL 2.1 or later), libplacebo and FriBidi (LGPL 2.1 or later), libass (ISC), HarfBuzz (MIT), FreeType (FTL), dav1d (BSD 2-clause) and fast_float (MIT). The texts of all licences, also those of the Rust libraries and the font, are in `NOTICES` in the package (`hopdial.app/Contents/Resources`) and in this repository, and the exact sources of the engine are in [engine/sources.txt](engine/sources.txt) and with each release of the engine.

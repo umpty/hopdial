@@ -43,7 +43,7 @@ bundle-macos: notices $(ENGINE)/libmpv.2.dylib
 	for target in aarch64-apple-darwin x86_64-apple-darwin; do rustup target add $$target && cargo build --release --locked --target $$target || exit 1; done
 	rm -rf target/bundle
 	mkdir -p "$(contents)/MacOS" "$(contents)/Resources" "$(contents)/Frameworks" dist
-	lipo -create -output "$(contents)/MacOS/$(binary)" target/aarch64-apple-darwin/release/$(binary) target/x86_64-apple-darwin/release/$(binary)
+	for program in $(binary) $(binary)-decoder; do lipo -create -output "$(contents)/MacOS/$$program" target/aarch64-apple-darwin/release/$$program target/x86_64-apple-darwin/release/$$program || exit 1; done
 	cp "$(ENGINE)/libmpv.2.dylib" "$(contents)/Frameworks/"
 	cp packaging/Info.plist "$(contents)/Info.plist"
 	cp packaging/icon.icns "$(contents)/Resources/icon.icns"
@@ -52,6 +52,7 @@ bundle-macos: notices $(ENGINE)/libmpv.2.dylib
 	plutil -replace CFBundleVersion -string "$(VERSION)" "$(contents)/Info.plist"
 	plutil -lint "$(contents)/Info.plist"
 	codesign --force --sign - "$(contents)/Frameworks/libmpv.2.dylib"
+	codesign --force --sign - "$(contents)/MacOS/$(binary)-decoder"
 	codesign --force --sign - "target/bundle/$(app).app"
 	codesign --verify --strict "target/bundle/$(app).app"
 	ln -s /Applications target/bundle/Applications
