@@ -55,7 +55,7 @@ usage() { echo "app $(ps -o rss=,time= -p "$player" | tr -s ' ') decoder $(ps -o
 picture() { "$tools/bright" "$out/$1.png" > /dev/null && echo ok || echo no; }
 wait_title() { for _ in $(seq 1 "${2:-40}"); do case "$(title)" in *"$1"*) return 0 ;; esac; sleep 0.5; done; return 1; }
 spent() {
-  ps -o time= -p "$player,$(decoder)" | awk '{ n = split($1, part, ":"); s = 0; for (i = 1; i <= n; i++) s = s * 60 + part[i]; total += s } END { print int(total) }'
+  ps -o time= -p "$player${decoder_id:+,$decoder_id}" | awk '{ n = split($1, part, ":"); s = 0; for (i = 1; i <= n; i++) s = s * 60 + part[i]; total += s } END { print int(total) }'
 }
 busy() {
   local before
@@ -111,6 +111,7 @@ else
   check ok "never two connections to the provider, never refused"
 fi
 
+decoder_id=$(decoder)
 playing=$(busy)
 key $Space
 sleep 2
@@ -118,7 +119,7 @@ paused=$(busy)
 key $Space
 sleep 2
 again=$(busy)
-echo "seconds of the processor in ten: playing $playing, paused $paused, playing again $again"
+echo "seconds of the processor in ten: playing $playing, paused $paused, playing again $again ($(usage))"
 [ $((paused * 2)) -lt "$playing" ] && check ok "Space pauses and the processor rests" || check no "Space pauses and the processor rests"
 live/key.sh
 sleep 2
@@ -148,13 +149,13 @@ key $Return
 sleep 1
 key $Return
 wait_title film 20 && check ok "a file opens by the keyboard" || check no "a file opens by the keyboard"
-sleep 3
+key $Space
+sleep 2
 shot film
 check "$(picture film)" "the picture of the file is there"
 echo "film: $(usage)"
-sleep 1
-key $Space
-sleep 2
+key 124
+sleep 3
 shot film-plain
 first=$("$tools/tone" "$out/film-plain.png" 30 20 95 85)
 word s "command down"
