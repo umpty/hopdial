@@ -41,8 +41,10 @@ impl Pictures {
     }
 
     fn shown(&self) {
-        if let Self::Here(screen) = self {
-            screen.shown();
+        match self {
+            Self::Here(screen) => screen.shown(),
+            #[cfg(unix)]
+            Self::Apart(_) => {}
         }
     }
 }

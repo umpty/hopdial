@@ -89,6 +89,7 @@ fn plays_a_film_and_draws_it() {
     println!("{:?}", &pixels[..8]);
 }
 
+#[cfg(target_os = "macos")]
 fn started(remote: &mut Remote) -> bool {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(20) {

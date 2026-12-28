@@ -1,7 +1,9 @@
 use std::time::{Duration, Instant};
 
 use hopdial_core::address::Address;
-use hopdial_engine::{Frame, Library, Player, Remote, Renderer, Settings, Target, decoder_program};
+use hopdial_engine::{Frame, Library, Player, Renderer, Target};
+#[cfg(unix)]
+use hopdial_engine::{Remote, Settings, decoder_program};
 use hopdial_lab::{Behaviour, Lab, media};
 use hopdial_net::Reach;
 
@@ -12,6 +14,7 @@ use crate::model::tests::Folder;
 struct Set {
     // Before the engine, which it draws for.
     renderer: Option<Renderer>,
+    #[cfg(unix)]
     remote: Option<Remote>,
     engine: Engine,
     lab: Lab,
@@ -27,6 +30,7 @@ impl Set {
         let renderer = Renderer::new(&player, &Target::Memory, || ()).unwrap();
         Self {
             renderer: Some(renderer),
+            #[cfg(unix)]
             remote: None,
             engine: Engine::new(Box::new(player), net, post, false),
             lab: Lab::new(),
@@ -34,6 +38,7 @@ impl Set {
     }
 
     /// The engine in a process of its own, with its rights taken away where the system can do that.
+    #[cfg(unix)]
     fn apart() -> Self {
         let post = Post::default();
         let net = Self::net(&post);
@@ -89,6 +94,7 @@ impl Set {
                 };
                 renderer.draw(frame).unwrap();
             }
+            #[cfg(unix)]
             if let Some(remote) = &self.remote {
                 remote.with_picture(|_, _, _| ());
             }
@@ -256,6 +262,7 @@ macro_rules! both {
             use super::*;
             $(#[test] fn $name() { super::$name(Set::here()); })*
         }
+        #[cfg(unix)]
         mod apart {
             use super::*;
             $(#[test] fn $name() { super::$name(Set::apart()); })*
