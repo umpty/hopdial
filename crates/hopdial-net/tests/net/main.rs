@@ -129,6 +129,52 @@ fn never_opens_two_connections() {
 }
 
 #[test]
+fn sixty_changes_over_failing_channels_never_open_two() {
+    let lab = lab();
+    lab.allow(1, Duration::ZERO);
+    for channel in 0..60 {
+        let behaviour = match channel % 5 {
+            0 => Behaviour::Fine,
+            1 => Behaviour::Cut(0.05),
+            2 => Behaviour::Silent(0.0),
+            3 => Behaviour::Status(503),
+            _ => Behaviour::Hang,
+        };
+        lab.stream(&format!("/live/{channel}"), behaviour);
+    }
+    let (net, reports) = net();
+    let mut engines = Vec::new();
+    let mut last = 0;
+    for channel in 0..60_u64 {
+        let (number, address) = net
+            .relay()
+            .open(wish(&lab.address(&format!("/live/{channel}")), true));
+        last = number;
+        engines.push(std::thread::spawn(move || {
+            let (_, _, mut stream) = ask(&address, None);
+            drop(stream.read_to_end(&mut Vec::new()));
+        }));
+        std::thread::sleep(Duration::from_millis((channel % 4) * 15));
+    }
+    // What happened to the channels that were left is not said any more once the last one is chosen.
+    std::thread::sleep(Duration::from_millis(100));
+    while reports.try_recv().is_ok() {}
+    std::thread::sleep(Duration::from_millis(600));
+    while let Ok(report) = reports.try_recv() {
+        let (Report::Broke(number, _)
+        | Report::Back(number)
+        | Report::Failed(number, _)
+        | Report::Qualities(number, ..)) = report;
+        assert_eq!(number, last, "{report:?}");
+    }
+    net.relay().close();
+    for engine in engines {
+        engine.join().unwrap();
+    }
+    assert_eq!(lab.counted(), (1, 0), "one connection, and none refused");
+}
+
+#[test]
 fn waits_for_a_provider_that_counts_too_long() {
     let lab = lab();
     lab.allow(1, Duration::from_millis(600));

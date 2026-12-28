@@ -829,3 +829,90 @@ fn fifty_thousand_channels_stay_quick_to_use() {
     assert_eq!(stand.model.rows.len(), 50_000);
     timed("tick", &mut || stand.model.tick());
 }
+
+#[test]
+fn a_login_shows_nowhere_that_is_shown_or_kept() {
+    let mut stand = Stand::new();
+    let host = stand.lab.address("");
+    let secret = host.replace("http://", "http://USER:SECRET@");
+    let guide = format!(
+        "<tv><channel id=\"c1\"/><programme start=\"20260101000000\" stop=\"20990101000000\" channel=\"c1\"><title>{secret}/live/USER/SECRET/1.ts</title><desc>{host}/get.php?username=USER&amp;password=SECRET</desc></programme></tv>"
+    );
+    let list = format!(
+        concat!(
+            "#EXTM3U url-tvg=\"{host}/guide.xml?token=SECRET\"\n",
+            "#EXTINF:-1 tvg-id=\"c1\" tvg-logo=\"{secret}/l.png\" group-title=\"{secret}/g\",{secret}/live/USER/SECRET/1.ts\n{host}/live/USER/SECRET/1.ts?token=SECRET\n",
+            "#EXTINF:-1,\n{host}/play/SECRET\n",
+            "#EXTINF:-1,Plain\n{secret}/live/USER/SECRET/3.ts\n",
+        ),
+        host = host,
+        secret = secret
+    );
+    stand.lab.file("/guide.xml", guide.into_bytes());
+    stand.lab.file("/tv.m3u", list.into_bytes());
+    stand.lab.stream(
+        "/get.php",
+        Behaviour::Redirect("http://USER:SECRET@127.0.0.1:1/?token=SECRET"),
+    );
+    stand
+        .model
+        .add("", place(&stand.lab.address("/tv.m3u")).unwrap());
+    stand.until("the list is there", |model| model.rows.len() == 3);
+    let login = hopdial_core::login::Login::new(&secret, "USER", "SECRET").unwrap();
+    stand.model.add("", Place::Login(login));
+    stand.until("the login failed", |model| {
+        matches!(model.shelves[1].list, Progress::Failed(_))
+    });
+    let mut shown = String::new();
+    for row in 0..3 {
+        let spot = stand.model.rows[row];
+        shown += &format!(
+            "{:?}",
+            stand
+                .model
+                .entry(spot)
+                .map(|entry| (&entry.name, &entry.guide, &entry.groups))
+        );
+        stand.model.toggle_favourite(spot);
+        stand.play(row);
+        shown += &format!("{:?}", stand.model.scene());
+        shown += &format!("{:?}", stand.model.lines(spot, now()));
+        for fault in [Fault::Silent, Fault::Gone(404), Fault::Login] {
+            shown += &super::explain(fault);
+        }
+    }
+    shown += &format!(
+        "{:?}{:?}",
+        stand.model.notice,
+        stand
+            .model
+            .shelves
+            .iter()
+            .map(|shelf| (&shelf.name, &shelf.list, &shelf.guide_progress))
+            .collect::<Vec<_>>()
+    );
+    for shelf in &stand.model.shelves {
+        for group in stand.model.shelves[0].groups.values().flatten() {
+            shown += &format!(
+                "{:?}",
+                shelf.loaded.as_ref().map(|loaded| loaded
+                    .list
+                    .groups
+                    .get(*group as usize)
+                    .cloned())
+            );
+        }
+    }
+    stand.model.finish();
+    let bytes = std::fs::read(stand.folder.path().join("data/state.json")).unwrap();
+    let state = hopdial_core::state::State::read(&bytes).unwrap();
+    shown += &format!("{:?}{:?}", state.favourites, state.recent);
+    for source in &state.sources {
+        shown += &format!("{} {} {:?}", source.number, source.name, source.guide);
+    }
+    assert!(
+        !shown.contains("SECRET") && !shown.contains("USER"),
+        "{shown}"
+    );
+    assert!(shown.contains("127.0.0.1"));
+}
