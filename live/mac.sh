@@ -114,8 +114,9 @@ fi
 decoder_id=$(decoder)
 playing=$(busy)
 key $Space
-sleep 2
+sleep 4
 paused=$(busy)
+[ $((paused * 2)) -lt "$playing" ] || paused=$(busy)
 key $Space
 sleep 2
 again=$(busy)

@@ -254,3 +254,22 @@ fn says_when_it_cannot_start() {
         "{error}"
     );
 }
+
+#[test]
+fn draws_nothing_while_paused() {
+    let (lab, net) = (Lab::new(), net());
+    lab.file("/film.mkv", media::LONG_FILM.to_vec());
+    let mut remote = Remote::start(settings(&net, cfg!(target_os = "macos")), || ())
+        .expect("the test is set up right");
+    plays(&mut remote, &net, &lab);
+    remote.set("pause", "yes").expect("the test is set up right");
+    remote.set_size(320, 180);
+    std::thread::sleep(Duration::from_secs(1));
+    let mut count = 0;
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(4) {
+        count += usize::from(remote.with_picture(|_, _, _| ()).is_some());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(count <= 1, "{count} pictures in four seconds of a pause");
+}
