@@ -262,7 +262,9 @@ fn draws_nothing_while_paused() {
     let mut remote = Remote::start(settings(&net, cfg!(target_os = "macos")), || ())
         .expect("the test is set up right");
     plays(&mut remote, &net, &lab);
-    remote.set("pause", "yes").expect("the test is set up right");
+    remote
+        .set("pause", "yes")
+        .expect("the test is set up right");
     remote.set_size(320, 180);
     std::thread::sleep(Duration::from_secs(1));
     let mut count = 0;
