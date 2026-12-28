@@ -161,13 +161,13 @@ check "$(picture film)" "the picture of the file is there"
 echo "film: $(usage)"
 sleep 1
 shot film-plain
-first=$("$tools/tone" "$out/film-plain.png" 30 20 95 85)
+first=$("$tools/tone" "$out/film-plain.png" 30 68 95 84)
 word s "command down"
 sleep 3
 shot film-subtitles
-second=$("$tools/tone" "$out/film-subtitles.png" 30 20 95 85)
-echo "dark pixels in the picture, subtitles off $first, on $second"
-[ "${second#* }" -gt "${first#* }" ] && check ok "subtitles show" || check no "subtitles show"
+second=$("$tools/tone" "$out/film-subtitles.png" 30 68 95 84)
+echo "light pixels below the picture, subtitles off ${first##* }, on ${second##* }"
+[ "${second##* }" -gt "${first##* }" ] && check ok "subtitles show" || check no "subtitles show"
 word t "command down"
 sleep 2
 check "$(is alive)" "the next sound track is chosen without a fault"
@@ -202,9 +202,9 @@ osascript -e 'tell application "System Events" to tell appearance preferences to
 sleep 4
 shot light
 dark=$("$tools/tone" "$out/dark.png" 0 15 10 80)
-dark=${dark% *}
+dark=${dark%% *}
 light=$("$tools/tone" "$out/light.png" 0 15 10 80)
-light=${light% *}
+light=${light%% *}
 echo "sidebar brightness: light $light, dark $dark"
 [ "$dark" -lt 90 ] && [ "$light" -gt 180 ] && check ok "light and dark follow the system" || check no "light and dark follow the system"
 echo "end: $(usage)"

@@ -107,7 +107,7 @@ pub(crate) struct Engine {
 /// What was played stays in memory for a jump back in a film.
 const HISTORY: &str = "48MiB";
 
-const OPTIONS: [(&str, &str); 23] = [
+const OPTIONS: [(&str, &str); 24] = [
     ("vo", "libmpv"),
     ("idle", "yes"),
     ("hwdec", "auto-safe"),
@@ -129,6 +129,8 @@ const OPTIONS: [(&str, &str); 23] = [
     ("video-sync", "audio"),
     ("audio-client-name", "hopdial"),
     ("sub-visibility", "yes"),
+    // Above the controls, which lie over the bottom of the picture.
+    ("sub-pos", "90"),
     ("sid", "no"),
     ("osd-level", "0"),
     ("hr-seek", "yes"),

@@ -1098,7 +1098,7 @@ impl Model {
     /// Seconds until [`Self::tick`] has something to do, also when nobody touches the window.
     pub(crate) fn rest(&self) -> f32 {
         if self.is_busy() && self.is_paused {
-            1.0
+            2.0
         } else if self.is_busy() {
             0.25
         } else if self.is_changed && self.can_write {

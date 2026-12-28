@@ -12,14 +12,15 @@ fn main() -> io::Result<()> {
     let (left, top, right, bottom) = (part(left)?, part(top)?, part(right)?, part(bottom)?);
     let picture = image::open(path).map_err(io::Error::other)?.into_rgb8();
     let (width, height) = picture.dimensions();
-    let (mut sum, mut count, mut dark) = (0_u64, 0_u64, 0_u64);
+    let (mut sum, mut count, mut dark, mut light) = (0_u64, 0_u64, 0_u64, 0_u64);
     for y in height * top / 100..height * bottom / 100 {
         for x in width * left / 100..width * right / 100 {
             let pixel = picture.get_pixel(x, y).0;
             sum += pixel.iter().map(|part| u64::from(*part)).sum::<u64>() / 3;
             count += 1;
             dark += u64::from(pixel.iter().all(|part| *part < 40));
+            light += u64::from(pixel.iter().all(|part| *part > 150));
         }
     }
-    writeln!(io::stdout().lock(), "{} {dark}", sum / count.max(1))
+    writeln!(io::stdout().lock(), "{} {dark} {light}", sum / count.max(1))
 }
