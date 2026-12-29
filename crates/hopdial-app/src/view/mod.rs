@@ -153,7 +153,8 @@ impl Look {
         if self.shape == Shape::Whole && is_still && !self.has_list {
             ui.ctx().set_cursor_icon(egui::CursorIcon::None);
         }
-        if is_shown {
+        // Nothing changes by itself while it is paused, so it is drawn again only when something is done.
+        if is_shown && !model.is_paused {
             ui.ctx().request_repaint_after_secs(0.25);
         }
         // The controls are always there for the keyboard and for screen readers, seen or not.
@@ -241,6 +242,12 @@ impl Look {
         }
         if pressed(ui, command, Key::U) {
             model.toggle_mute();
+        }
+        if pressed(ui, command, Key::T) {
+            model.next_sound();
+        }
+        if pressed(ui, command, Key::S) {
+            model.next_subtitles();
         }
         if pressed(ui, command, Key::ArrowUp) {
             model.set_volume(model.state.volume.saturating_add(5));

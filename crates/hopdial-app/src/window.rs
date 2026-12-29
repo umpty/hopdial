@@ -3,21 +3,56 @@ use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui;
 use hopdial_engine::{Library, Screen};
+#[cfg(unix)]
+use hopdial_engine::{Remote, RemoteScreen, Settings, decoder_program};
 use hopdial_keys::{Keys, Press};
 use hopdial_net::Net;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use crate::awake::Awake;
-use crate::deck::{Engine, Post};
+use crate::deck::{Engine, Post, options};
 use crate::files::Files;
 use crate::model::Model;
 use crate::theme::{self, size};
 use crate::view::{Look, Picture, Shape, open_named};
 
+/// Where the pictures come from: the engine of this process, or the decoder, which is a process of its own.
+enum Pictures {
+    Here(Screen),
+    #[cfg(unix)]
+    Apart(RemoteScreen),
+}
+
+impl Pictures {
+    fn texture(&self) -> eframe::glow::Texture {
+        match self {
+            Self::Here(screen) => screen.texture(),
+            #[cfg(unix)]
+            Self::Apart(screen) => screen.texture(),
+        }
+    }
+
+    fn update(&mut self, width: i32, height: i32) -> bool {
+        match self {
+            Self::Here(screen) => screen.update(width, height).is_ok(),
+            #[cfg(unix)]
+            Self::Apart(screen) => screen.update(width, height).is_ok(),
+        }
+    }
+
+    fn shown(&self) {
+        match self {
+            Self::Here(screen) => screen.shown(),
+            #[cfg(unix)]
+            Self::Apart(_) => {}
+        }
+    }
+}
+
 struct Window {
     model: Model,
     look: Look,
-    screen: Screen,
+    screen: Pictures,
     texture: Option<egui::TextureId>,
     title: String,
     is_whole: bool,
@@ -28,7 +63,15 @@ struct Window {
 
 /// Opens the window and stays until it is closed. `open` is a file, a list or an address to begin with.
 pub fn run(open: Option<String>) -> Result<(), String> {
-    let library = Arc::new(Library::load().map_err(|error| missing(&error.to_string()))?);
+    // The decoder looks for the library itself, and says when it is not there.
+    let library = if cfg!(target_os = "macos") {
+        Library::is_there().map_err(|error| missing(&error.to_string()))?;
+        None
+    } else {
+        Some(Arc::new(
+            Library::load().map_err(|error| missing(&error.to_string()))?,
+        ))
+    };
     if cfg!(target_os = "linux") {
         look_for_a_screen()?;
     }
@@ -90,10 +133,46 @@ fn missing(error: &str) -> String {
     format!("{error}. {help}")
 }
 
+/// The engine in a process of its own, where there is one.
+#[cfg(unix)]
+fn apart(
+    ctx: &egui::Context,
+    gl: Arc<eframe::glow::Context>,
+    net: &Arc<Net>,
+    post: Post,
+) -> Result<(Engine, Pictures), String> {
+    let program = decoder_program().ok_or("The decoder is missing. Install hopdial again")?;
+    let settings = Settings {
+        program,
+        port: net.relay().port(),
+        options: options()
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect(),
+        is_sandboxed: true,
+    };
+    let context = ctx.clone();
+    let remote = Remote::start(settings, move || context.request_repaint())
+        .map_err(|error| error.to_string())?;
+    let screen = RemoteScreen::new(remote.clone(), gl).map_err(|error| error.to_string())?;
+    let engine = Engine::new(Box::new(remote), Arc::clone(net), post, true);
+    Ok((engine, Pictures::Apart(screen)))
+}
+
+#[cfg(not(unix))]
+fn apart(
+    _: &egui::Context,
+    _: Arc<eframe::glow::Context>,
+    _: &Arc<Net>,
+    _: Post,
+) -> Result<(Engine, Pictures), String> {
+    Err("There is no engine".to_owned())
+}
+
 impl Window {
     fn new(
         context: &eframe::CreationContext<'_>,
-        library: Arc<Library>,
+        library: Option<Arc<Library>>,
         files: Files,
         open: Option<String>,
     ) -> Result<Self, String> {
@@ -111,21 +190,27 @@ impl Window {
             })
         };
         let net = Arc::new(net.map_err(|error| format!("The network cannot be used: {error}"))?);
-        let engine = Engine::new(library, Arc::clone(&net), post, wake(&context.egui_ctx))
-            .map_err(|error| error.to_string())?;
         let (Some(gl), Some(lookup)) = (context.gl.clone(), context.get_proc_address.as_ref())
         else {
             return Err("There is no OpenGL".to_owned());
         };
-        let display = context.display_handle().ok();
-        let screen = Screen::new(
-            engine.player(),
-            gl,
-            &|name| lookup(name),
-            display,
-            wake(&context.egui_ctx),
-        )
-        .map_err(|error| error.to_string())?;
+        let (engine, screen) = if let Some(library) = library {
+            let player = hopdial_engine::Player::new(library, &options(), wake(&context.egui_ctx))
+                .map_err(|error| error.to_string())?;
+            let display = context.display_handle().ok();
+            let screen = Screen::new(
+                &player,
+                gl,
+                &|name| lookup(name),
+                display,
+                wake(&context.egui_ctx),
+            )
+            .map_err(|error| error.to_string())?;
+            let engine = Engine::new(Box::new(player), Arc::clone(&net), post, false);
+            (engine, Pictures::Here(screen))
+        } else {
+            apart(&context.egui_ctx, gl, &net, post)?
+        };
         let (tell, presses) = channel();
         let keys = {
             let wake = wake(&context.egui_ctx);
@@ -185,7 +270,7 @@ impl eframe::App for Window {
             (place.height() * scale).round() as i32,
         );
         // Drawn after the interface decided where it goes, and before any of it reaches the screen.
-        if self.screen.update(width, height).is_err() {
+        if !self.screen.update(width, height) {
             self.model.notice = Some("The picture cannot be drawn".to_owned());
         }
         self.screen.shown();

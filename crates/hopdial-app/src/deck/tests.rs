@@ -1,7 +1,9 @@
 use std::time::{Duration, Instant};
 
 use hopdial_core::address::Address;
-use hopdial_engine::{Frame, Renderer, Target};
+use hopdial_engine::{Frame, Library, Player, Renderer, Target};
+#[cfg(unix)]
+use hopdial_engine::{Remote, Settings, decoder_program};
 use hopdial_lab::{Behaviour, Lab, media};
 use hopdial_net::Reach;
 
@@ -11,25 +13,58 @@ use crate::model::tests::Folder;
 /// The real engine with a provider, and with somebody who takes its pictures.
 struct Set {
     // Before the engine, which it draws for.
-    renderer: Renderer,
+    renderer: Option<Renderer>,
+    #[cfg(unix)]
+    remote: Option<Remote>,
     engine: Engine,
     lab: Lab,
 }
 
 impl Set {
-    fn new() -> Self {
+    /// The engine in this process.
+    fn here() -> Self {
         let post = Post::default();
-        let net = {
-            let post = post.clone();
-            Arc::new(Net::start(move |report| post.put(report)).unwrap())
-        };
+        let net = Self::net(&post);
         let library = Arc::new(Library::load().unwrap());
-        let engine = Engine::new(library, net, post, || ()).unwrap();
+        let player = Player::new(library, &options(), || ()).unwrap();
+        let renderer = Renderer::new(&player, &Target::Memory, || ()).unwrap();
         Self {
-            renderer: Renderer::new(engine.player(), &Target::Memory, || ()).unwrap(),
-            engine,
+            renderer: Some(renderer),
+            #[cfg(unix)]
+            remote: None,
+            engine: Engine::new(Box::new(player), net, post, false),
             lab: Lab::new(),
         }
+    }
+
+    /// The engine in a process of its own, with its rights taken away where the system can do that.
+    #[cfg(unix)]
+    fn apart() -> Self {
+        let post = Post::default();
+        let net = Self::net(&post);
+        let settings = Settings {
+            program: decoder_program().expect(
+                "the decoder is built by `cargo test --workspace` or `cargo build --workspace`",
+            ),
+            port: net.relay().port(),
+            options: options()
+                .into_iter()
+                .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                .collect(),
+            is_sandboxed: cfg!(target_os = "macos"),
+        };
+        let remote = Remote::start(settings, || ()).unwrap();
+        Self {
+            renderer: None,
+            remote: Some(remote.clone()),
+            engine: Engine::new(Box::new(remote), net, post, true),
+            lab: Lab::new(),
+        }
+    }
+
+    fn net(post: &Post) -> Arc<Net> {
+        let post = post.clone();
+        Arc::new(Net::start(move |report| post.put(report)).unwrap())
     }
 
     fn open(&mut self, path: &str, is_live: bool, from: f64) {
@@ -49,13 +84,19 @@ impl Set {
         let mut pixels = vec![0; 32 * 18 * 4];
         while !is_so(&mut self.engine) {
             assert!(start.elapsed() < Duration::from_secs(60), "never: {what}");
-            if self.renderer.has_new() {
+            if let Some(renderer) = self.renderer.as_mut()
+                && renderer.has_new()
+            {
                 let frame = Frame::Memory {
                     pixels: &mut pixels,
                     width: 32,
                     height: 18,
                 };
-                self.renderer.draw(frame).unwrap();
+                renderer.draw(frame).unwrap();
+            }
+            #[cfg(unix)]
+            if let Some(remote) = &self.remote {
+                remote.with_picture(|_, _, _| ());
             }
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -68,9 +109,7 @@ impl Set {
     }
 }
 
-#[test]
-fn plays_a_film_with_its_tracks() {
-    let mut set = Set::new();
+fn plays_a_film_with_its_tracks(mut set: Set) {
     set.lab.file("/film.mkv", media::FILM);
     set.open("/film.mkv", false, 4.0);
     assert!(set.engine.status().position.is_nan());
@@ -113,9 +152,7 @@ fn plays_a_film_with_its_tracks() {
     set.hears(&News::Broke(Fault::Stopped));
 }
 
-#[test]
-fn tells_why_a_channel_does_not_play() {
-    let mut set = Set::new();
+fn tells_why_a_channel_does_not_play(mut set: Set) {
     set.lab.plays(media::LIVE, media::SECONDS);
     for (behaviour, fault) in [
         (Behaviour::Status(404), Fault::Gone(404)),
@@ -133,9 +170,7 @@ fn tells_why_a_channel_does_not_play() {
     assert_eq!(set.engine.number, 0);
 }
 
-#[test]
-fn plays_a_file_of_this_machine() {
-    let mut set = Set::new();
+fn plays_a_file_of_this_machine(mut set: Set) {
     let folder = Folder::new();
     let film = folder.path().join("a film: 100%.mkv");
     // Windows has no colon in a name.
@@ -154,9 +189,7 @@ fn plays_a_file_of_this_machine() {
 }
 
 /// A film of a stranger can be a list for the engine that names other addresses. Only the relay may ask for those.
-#[test]
-fn a_film_never_leads_the_engine_elsewhere() {
-    let mut set = Set::new();
+fn a_film_never_leads_the_engine_elsewhere(mut set: Set) {
     set.lab.file("/secret.mkv", media::FILM);
     let secret = set.lab.address("/secret.mkv");
     let length = secret.len();
@@ -201,9 +234,7 @@ fn a_film_never_leads_the_engine_elsewhere() {
 }
 
 /// A provider begins each connection ahead of time. That must not add up.
-#[test]
-fn breaks_do_not_move_the_picture_away_from_live() {
-    let mut set = Set::new();
+fn breaks_do_not_move_the_picture_away_from_live(mut set: Set) {
     set.lab.plays(media::LIVE, media::SECONDS);
     set.lab.stream("/live/1", Behaviour::Cut(0.3));
     set.open("/live/1", true, 0.0);
@@ -223,3 +254,26 @@ fn breaks_do_not_move_the_picture_away_from_live() {
     set.engine.pause(true);
     assert_eq!(set.engine.player.number("cache-secs"), Some(3600.0));
 }
+
+/// Every test with the engine in this process and in a process of its own.
+macro_rules! both {
+    ($($name:ident),*) => {
+        mod here {
+            use super::*;
+            $(#[test] fn $name() { super::$name(Set::here()); })*
+        }
+        #[cfg(unix)]
+        mod apart {
+            use super::*;
+            $(#[test] fn $name() { super::$name(Set::apart()); })*
+        }
+    };
+}
+
+both!(
+    plays_a_film_with_its_tracks,
+    tells_why_a_channel_does_not_play,
+    plays_a_file_of_this_machine,
+    a_film_never_leads_the_engine_elsewhere,
+    breaks_do_not_move_the_picture_away_from_live
+);

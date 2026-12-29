@@ -409,6 +409,38 @@ fn a_film_goes_on_where_it_was_left() {
 }
 
 #[test]
+fn the_keys_for_sound_and_subtitles_go_round() {
+    use crate::deck::Track;
+    let mut stand = Stand::new();
+    let track = |number, is_chosen| Track {
+        number,
+        name: String::new(),
+        is_chosen,
+    };
+    stand.model.status = Status {
+        sounds: vec![track(1, true), track(2, false)],
+        subtitles: vec![track(3, false), track(4, false)],
+        ..Status::default()
+    };
+    for _ in 0..3 {
+        stand.model.next_sound();
+        stand.model.next_subtitles();
+    }
+    assert_eq!(stand.deck.0.borrow().sounds, [2, 2, 2]);
+    assert_eq!(stand.deck.0.borrow().subtitles, [Some(3), Some(3), Some(3)]);
+    stand.model.status.sounds = vec![track(1, false), track(2, true)];
+    stand.model.status.subtitles = vec![track(3, false), track(4, true)];
+    stand.model.next_sound();
+    stand.model.next_subtitles();
+    assert_eq!(stand.deck.0.borrow().sounds.last(), Some(&1));
+    assert_eq!(stand.deck.0.borrow().subtitles.last(), Some(&None));
+    stand.model.status = Status::default();
+    stand.model.next_sound();
+    stand.model.next_subtitles();
+    assert_eq!(stand.deck.0.borrow().sounds.len(), 4);
+}
+
+#[test]
 fn plays_what_was_on_earlier() {
     let mut stand = Stand::new();
     stand.add_list();

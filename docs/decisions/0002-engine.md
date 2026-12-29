@@ -30,5 +30,5 @@ Because LGPL software is shipped with it, hopdial itself is under the LGPL 2.1 o
 ## Consequences
 
 - Anybody can put another build of libmpv in the place of ours, which the licence asks for and which costs nothing here.
-- The engine runs in the process of the program. A fault in a decoder ends the program. What reaches it is limited, see the threats in [architecture.md](../architecture.md#threats).
+- On macOS the engine runs in a process of its own with its rights taken away, and draws with the processor into shared memory, at most 2.3 million pixels a picture. Elsewhere it runs in the process of the program, and a fault in a decoder ends the program. What reaches it is limited, see the threats in [architecture.md](../architecture.md#threats).
 - On Linux the version of the engine is the one of the distribution, so what works can differ. The tests run against the one of Ubuntu 24.04, mpv 0.37, which is the oldest that is supported. That of Debian 13, mpv 0.40, was tried by hand.

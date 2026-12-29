@@ -1,0 +1,23 @@
+(version 1)
+(deny default)
+(import "system.sb")
+(system-graphics)
+(allow network-outbound (remote tcp "localhost:PORT"))
+(allow system-socket (require-all (socket-domain 32) (socket-type 2) (socket-protocol 2)))
+(allow system-info (info-type "net.link.addr"))
+(allow mach-lookup
+  (global-name "com.apple.audio.AudioComponentPrefs")
+  (global-name "com.apple.audio.AudioComponentRegistrar")
+  (global-name "com.apple.audio.AudioSession")
+  (global-name "com.apple.audio.audiohald")
+  (global-name "com.apple.audio.coreaudiod")
+  (global-name "com.apple.audioanalyticsd")
+  (global-name "com.apple.mediaexperience.endpoint.xpc")
+  (global-name "com.apple.fonts"))
+(allow file-read*
+  (subpath "/Library/Fonts")
+  (subpath "/System/Library/Fonts"))
+(allow iokit-open-user-client
+  (iokit-user-client-class "AppleAVDUserClient" "AppleAVE2UserClient" "AppleJPEGDriverUserClient" "AppleProResUserClient" "AppleVideoToolboxParavirtualizationUserClient"))
+(allow file-read* (subpath "FOLDER"))
+(allow file-read-metadata (path-ancestors "FOLDER"))

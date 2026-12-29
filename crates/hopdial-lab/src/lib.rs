@@ -27,4 +27,6 @@ pub mod media {
     pub const HEVC: &[u8] = include_bytes!("../media/hevc.ts");
     /// A file with two sound tracks and subtitles.
     pub const FILM: &[u8] = include_bytes!("../media/film.mkv");
+    /// The same five times over, a minute, with the subtitles in each part.
+    pub const LONG_FILM: &[u8] = include_bytes!("../media/long.mkv");
 }

@@ -25,6 +25,11 @@ pub enum AddressError {
 }
 
 impl Address {
+    /// An address that leads nowhere, for what is not on the web.
+    pub fn nowhere() -> Self {
+        Self("http://nowhere.invalid/".into())
+    }
+
     /// Reads an address of the web.
     pub fn new(text: &str) -> Result<Self, AddressError> {
         let text = text.trim();

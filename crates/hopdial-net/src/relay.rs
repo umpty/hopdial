@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io;
 use std::net::Ipv4Addr;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -14,7 +15,7 @@ use hopdial_core::session::{Fault, pause};
 use hopdial_core::sniff::{self, Content};
 use reqwest::Response;
 use reqwest::header::{ACCEPT_RANGES, CONTENT_RANGE};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::net::tcp::OwnedWriteHalf;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
@@ -79,6 +80,8 @@ struct Parts {
 struct Show {
     number: u64,
     wish: Wish,
+    /// A file of this machine, which the engine may not read itself.
+    local: Option<PathBuf>,
     parts: Mutex<Parts>,
     stop: CancellationToken,
     /// Counts the questions for the stream itself. A new one takes the place of the one before.
@@ -149,6 +152,7 @@ impl Relay {
         let show = Arc::new(Show {
             number,
             wish,
+            local: None,
             parts: Mutex::default(),
             stop: CancellationToken::new(),
             turn: watch::Sender::new(0),
@@ -163,6 +167,42 @@ impl Relay {
                 inner.port, inner.secret
             ),
         )
+    }
+
+    /// The same for a file of this machine, which the engine is not allowed to open. Gives the number and the address.
+    pub fn open_file(&self, path: PathBuf) -> (u64, String) {
+        let inner = &self.inner;
+        let number = inner.next.fetch_add(1, Ordering::Relaxed);
+        inner.web.set_stream(None);
+        let show = Arc::new(Show {
+            number,
+            wish: Wish {
+                address: Address::nowhere(),
+                headers: None,
+                reach: Reach::Anywhere,
+                is_live: false,
+                highest: 0,
+            },
+            local: Some(path),
+            parts: Mutex::default(),
+            stop: CancellationToken::new(),
+            turn: watch::Sender::new(0),
+        });
+        if let Some(last) = lock(&inner.current).replace(show) {
+            last.stop.cancel();
+        }
+        (
+            number,
+            format!(
+                "http://127.0.0.1:{}/{}/{number}/0.bin",
+                inner.port, inner.secret
+            ),
+        )
+    }
+
+    /// The port of the relay on this machine.
+    pub fn port(&self) -> u16 {
+        self.inner.port
     }
 
     /// Ends what is open.
@@ -295,6 +335,7 @@ impl Inner {
             .as_ref()
             .is_some_and(|(_, part)| *part != Part::Playlist);
         let result = match named {
+            _ if part == 0 && show.local.is_some() => self.local(show, request, out).await,
             _ if part == 0 => self.stream(show, request, out).await,
             Some((address, Part::Playlist)) => self.playlist(show, &address, out).await,
             Some((address, _)) => self.segment(show, &address, request, out).await,
@@ -309,6 +350,71 @@ impl Inner {
             let _ = head(out, "404 Not Found", "text/plain", Some(0), None).await;
         }
         let _ = out.shutdown().await;
+    }
+
+    /// Gives a file of this machine, with the parts of it that the engine asks for.
+    async fn local(
+        &self,
+        show: &Show,
+        request: &Request,
+        out: &mut OwnedWriteHalf,
+    ) -> Result<(), Stop> {
+        let Some(path) = &show.local else {
+            return Err(Fault::Damaged.into());
+        };
+        let mut file = tokio::fs::File::open(path).await.map_err(|error| {
+            Stop::Fault(match error.kind() {
+                io::ErrorKind::NotFound => Fault::Gone(404),
+                _ => Fault::Damaged,
+            })
+        })?;
+        let metadata = file.metadata().await.map_err(|_| Fault::Damaged)?;
+        // Something that is no file, such as a pipe, never ends or never begins.
+        if !metadata.is_file() {
+            return Err(Fault::Damaged.into());
+        }
+        let length = metadata.len();
+        let from = request.from.unwrap_or(0).min(length);
+        let (status, line) = if request.from.is_some() {
+            (
+                "206 Partial Content",
+                format!(
+                    "Content-Range: bytes {from}-{}/{length}\r\n",
+                    length.saturating_sub(1)
+                ),
+            )
+        } else {
+            ("200 OK", String::new())
+        };
+        head(
+            out,
+            status,
+            "application/octet-stream",
+            Some(length - from),
+            Some(&line),
+        )
+        .await?;
+        if !request.wants_body {
+            return Ok(());
+        }
+        file.seek(io::SeekFrom::Start(from))
+            .await
+            .map_err(|_| Fault::Damaged)?;
+        let mut piece = vec![0; 64 * 1024];
+        let mut left = length - from;
+        while left > 0 {
+            let want = piece.len().min(usize::try_from(left).unwrap_or(usize::MAX));
+            let count = file
+                .read(&mut piece[..want])
+                .await
+                .map_err(|_| Fault::Damaged)?;
+            if count == 0 {
+                break;
+            }
+            out.write_all(&piece[..count]).await?;
+            left -= count as u64;
+        }
+        Ok(())
     }
 
     /// The one place for a connection. It is given a moment after the last one was left, so that the provider sees the

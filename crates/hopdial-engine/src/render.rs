@@ -68,6 +68,10 @@ pub struct Renderer {
     core: Arc<Core>,
 }
 
+// SAFETY: the render interface may be used from any thread, as long as it is not used from two at the same time, which
+// `&mut self` and the absence of `Sync` keep apart.
+unsafe impl Send for Renderer {}
+
 #[repr(C)]
 struct OpenGlInit {
     lookup: unsafe extern "C" fn(*mut c_void, *const c_char) -> *const c_void,
