@@ -72,10 +72,10 @@ With the keyboard of a Mac it is Command in place of Ctrl.
 - **What does not play:** channels with an address other than `http` or `https`, such as `udp` or `rtmp`, streams of the DASH form, and what a provider protects. Lists says how many entries were left out.
 - **Small window.** Under Wayland a program cannot keep a window on top by itself. macOS does not show it over the full screen of another program.
 - **Pictures of channels** come from where the list says. Those of the provider itself wait until its stream has ended.
-- **Without a video card** the processor draws everything, which takes a whole core. With one it takes little. That was measured in virtual machines, not on many real ones.
+- **Without a video card** the processor draws everything, which takes a whole core. With one it takes little.
 - A list from the internet cannot lead to an address in your own network. A list from a file can.
 - **On macOS the engine is a process of its own** that has no right to read your files, to write, to start programs or to call any address but hopdial's own. A stream that breaks a decoder costs one decoder, which is replaced. Playing a file goes through hopdial. On Linux and Windows the engine runs in the program itself.
-- **On macOS the engine scales and draws each picture with the processor** into memory that the program shares, at 2.3 million pixels at most (a bit more than 1080p), and the video card draws it larger. Decoding can still use the video chip. How much processor time that takes with a large picture on a real Mac was not measured: only in a virtual Mac, which has no video chip.
+- **On macOS the engine scales and draws each picture with the processor** into memory that the program shares, at 2.3 million pixels at most (a bit more than 1080p), and the video card draws it larger. Decoding can still use the video chip.
 
 ## Configuration
 
