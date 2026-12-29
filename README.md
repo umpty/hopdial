@@ -75,7 +75,7 @@ With the keyboard of a Mac it is Command in place of Ctrl.
 - **Without a video card** the processor draws everything, which takes a whole core. With one it takes little. That was measured in virtual machines, not on many real ones.
 - A list from the internet cannot lead to an address in your own network. A list from a file can.
 - **On macOS the engine is a process of its own** that has no right to read your files, to write, to start programs or to call any address but hopdial's own. A stream that breaks a decoder costs one decoder, which is replaced. Playing a file goes through hopdial. On Linux and Windows the engine runs in the program itself.
-- **On macOS the picture is drawn by the processor** at 2.3 million pixels at most (a bit more than 1080p) and drawn larger by the video card.
+- **On macOS the engine scales and draws each picture with the processor** into memory that the program shares, at 2.3 million pixels at most (a bit more than 1080p), and the video card draws it larger. Decoding can still use the video chip. How much processor time that takes with a large picture on a real Mac was not measured: only in a virtual Mac, which has no video chip.
 
 ## Configuration
 

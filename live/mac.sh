@@ -222,6 +222,8 @@ light=${light%% *}
 echo "sidebar brightness: light $light, dark $dark"
 [ "$dark" -lt 90 ] && [ "$light" -gt 180 ] && check ok "light and dark follow the system" || check no "light and dark follow the system"
 echo "end: $(usage)"
+folder="$HOME/Library/Application Support/hopdial"
+[ "$(stat -f %Lp "$folder/state.json")" = 600 ] && [ "$(stat -f %Lp "$folder")" = 700 ] && check ok "what is remembered is for the owner alone" || check no "what is remembered is for the owner alone"
 kill "$player" 2> /dev/null
 sleep 2
 check "$(is test -z "$(decoder)")" "the decoder ends with the program"
