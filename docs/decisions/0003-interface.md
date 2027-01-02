@@ -16,7 +16,7 @@ Both were built small, with the same engine, the same list of 50,000 channels th
 
 Other work ran on the same machine, so the rounds differ. The web view was ahead in none of them. The comparison is not completely even: below the web view the picture filled the whole window, a third more pixels than next to the list of egui. With a video card the distance will be another one, and that was not measured.
 
-What was not measured, but read:
+What was read:
 
 - On macOS a web view only becomes transparent through a private setting of WebKit. We do not use those, so there the picture could not lie below the controls.
 - Each system has another web view, and the picture has to be put below it in another way on each: a GTK overlay, a window below WebView2, a view below WKWebView.
