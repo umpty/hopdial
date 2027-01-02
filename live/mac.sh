@@ -168,10 +168,12 @@ key $Return
 sleep 1
 key $Return
 wait_title film 20 && check ok "a file opens by the keyboard" || check no "a file opens by the keyboard"
-key $Space
+# While it plays: at each whole second the film is white, and a pause can land there.
 sleep 2
 look film
 check "$(picture film)" "the picture of the file is there"
+key $Space
+sleep 1
 echo "film: $(usage)"
 sleep 1
 shot film-plain
