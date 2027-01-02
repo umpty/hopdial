@@ -138,3 +138,14 @@ fn profile(port: u16, folder: &str) -> String {
         .replace("PORT", &port.to_string())
         .replace("FOLDER", folder)
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    /// What every sandbox of macOS gets lets a file be made where crash dumps go. Only a rule for the same operation
+    /// takes that back, and on a Mac where nobody may write there no attempt can show it.
+    #[test]
+    fn takes_back_the_place_of_crash_dumps() {
+        let profile = super::profile(1, "/Applications/hopdial.app");
+        assert!(profile.contains(r#"(deny file-write-create (prefix "/cores/"))"#));
+    }
+}
