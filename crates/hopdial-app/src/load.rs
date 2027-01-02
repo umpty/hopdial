@@ -31,6 +31,8 @@ pub(crate) struct Loaded {
     pub(crate) account: Option<Account>,
     /// Whether it came from the cache and is old.
     pub(crate) is_old: bool,
+    /// Whether the first answer came from the network at home, when it was asked now.
+    pub(crate) is_home: Option<bool>,
 }
 
 pub(crate) type OpenGuide = Guide<BufReader<File>>;
@@ -59,14 +61,27 @@ impl Loader {
         self.files.cached(&format!("{}-{name}", self.source.number))
     }
 
+    /// How far the first question of a source may lead. A source that answered from the internet once may never be
+    /// answered from the network at home.
+    fn own_reach(&self) -> Reach {
+        if self.source.is_home == Some(false) {
+            Reach::Internet
+        } else {
+            Reach::Anywhere
+        }
+    }
+
     /// How far a list of this source may lead: into the network at home only when it comes from there or from a file.
+    /// A name that is written as one of the internet counts as home for itself when it answered from there.
     pub(crate) fn reach(&self, entry: &Address) -> Reach {
         let from = match &self.source.place {
             Place::File(_) => return Reach::Anywhere,
             Place::Web(address) => address,
             Place::Login(login) => &login.server,
         };
-        if from.is_written_as_local() || from.host() == entry.host() {
+        if from.is_written_as_local()
+            || self.source.is_home == Some(true) && from.host() == entry.host()
+        {
             Reach::Anywhere
         } else {
             Reach::Internet
@@ -79,12 +94,13 @@ impl Loader {
         address: &Address,
         path: &Path,
         largest: u64,
+        reach: Reach,
         check: impl FnOnce(&Path) -> Result<(), String>,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let what = Download {
             address: address.clone(),
             headers: None,
-            reach: self.reach(address),
+            reach,
             largest,
             is_patient: false,
         };
@@ -101,12 +117,13 @@ impl Loader {
             let Some(mut file) = file else {
                 return Err("Cannot be stored".to_owned());
             };
-            match self.web.download(&what, &mut file, |_| ()).await {
-                Ok(_) => {
+            match self.web.download_noting(&what, &mut file, |_| ()).await {
+                Ok((_, is_home)) => {
                     drop(file);
                     let result = check(&part);
                     return match result {
                         Ok(()) => fs::rename(&part, path)
+                            .map(|()| is_home)
                             .map_err(|error| format!("Cannot be stored: {error}")),
                         Err(error) => {
                             let _ = fs::remove_file(&part);
@@ -152,15 +169,20 @@ impl Loader {
             }
             Place::Web(address) => {
                 let path = self.cached("list.m3u");
-                self.fetch(address, &path, LARGEST_LIST, |path| {
-                    read_list(path, Some(address)).map(drop)
-                })
-                .await?;
-                Ok(self.loaded(read_list(&path, Some(address))?, None, false))
+                let is_home = self
+                    .fetch(address, &path, LARGEST_LIST, self.own_reach(), |path| {
+                        read_list(path, Some(address)).map(drop)
+                    })
+                    .await?;
+                let mut loaded = self.loaded(read_list(&path, Some(address))?, None, false);
+                loaded.is_home = Some(is_home);
+                Ok(loaded)
             }
             Place::Login(login) => {
-                let account = self.fetch_login(login).await?;
-                Ok(self.loaded(self.read_login(login)?, Some(account), false))
+                let (account, is_home) = self.fetch_login(login).await?;
+                let mut loaded = self.loaded(self.read_login(login)?, Some(account), false);
+                loaded.is_home = Some(is_home);
+                Ok(loaded)
             }
         }
     }
@@ -173,41 +195,54 @@ impl Loader {
             list,
             account,
             is_old,
+            is_home: None,
         }
     }
 
-    async fn fetch_login(&self, login: &Login) -> Result<Account, String> {
+    async fn fetch_login(&self, login: &Login) -> Result<(Account, bool), String> {
         let ask = |question| login.ask(question).map_err(|error| error.to_string());
         let path = self.cached("account.new");
         let mut account = Err("The server does not answer".to_owned());
-        self.fetch(&ask(Question::Account)?, &path, 1024 * 1024, |path| {
-            let bytes = fs::read(path).map_err(|error| error.to_string())?;
-            account = login::account(&bytes).map_err(|error| error.to_string());
-            Ok(())
-        })
-        .await?;
+        let is_home = self
+            .fetch(
+                &ask(Question::Account)?,
+                &path,
+                1024 * 1024,
+                self.own_reach(),
+                |path| {
+                    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+                    account = login::account(&bytes).map_err(|error| error.to_string());
+                    Ok(())
+                },
+            )
+            .await?;
         let account = account?;
+        let mut known = self.clone();
+        known.source.is_home.get_or_insert(is_home);
         for (kind, name) in KINDS {
             for (question, part) in [
                 (Question::Groups(kind), "groups"),
                 (Question::Entries(kind), "entries"),
             ] {
                 let path = self.cached(&format!("{name}-{part}.json"));
-                self.fetch(&ask(question)?, &path, LARGEST_ANSWER, |path| {
-                    let bytes = fs::read(path).map_err(|error| error.to_string())?;
-                    let is_right = if part == "groups" {
-                        login::groups(&bytes).map(drop)
-                    } else {
-                        login::entries(login, kind, &bytes, &[], &mut Builder::default())
-                    };
-                    is_right.map_err(|error| error.to_string())
-                })
-                .await?;
+                let address = ask(question)?;
+                let reach = known.reach(&address);
+                known
+                    .fetch(&address, &path, LARGEST_ANSWER, reach, |path| {
+                        let bytes = fs::read(path).map_err(|error| error.to_string())?;
+                        let is_right = if part == "groups" {
+                            login::groups(&bytes).map(drop)
+                        } else {
+                            login::entries(login, kind, &bytes, &[], &mut Builder::default())
+                        };
+                        is_right.map_err(|error| error.to_string())
+                    })
+                    .await?;
             }
         }
         // Last, so that it says how old all of it is.
         fs::rename(&path, self.cached("account.json")).map_err(|error| error.to_string())?;
-        Ok(account)
+        Ok((account, is_home))
     }
 
     fn read_login(&self, login: &Login) -> Result<Playlist, String> {
@@ -273,8 +308,13 @@ impl Loader {
         let mut problem = None;
         for (place, address) in guides.iter().enumerate() {
             let path = self.cached(&format!("guide-{place}.xml"));
-            match self.fetch(address, &path, LARGEST_GUIDE, |_| Ok(())).await {
-                Ok(()) => parts.push(path),
+            match self
+                .fetch(address, &path, LARGEST_GUIDE, self.reach(address), |_| {
+                    Ok(())
+                })
+                .await
+            {
+                Ok(_) => parts.push(path),
                 Err(error) => problem = Some(error),
             }
         }

@@ -21,3 +21,4 @@
   (iokit-user-client-class "AppleAVDUserClient" "AppleAVE2UserClient" "AppleJPEGDriverUserClient" "AppleProResUserClient" "AppleVideoToolboxParavirtualizationUserClient"))
 (allow file-read* (subpath "FOLDER"))
 (allow file-read-metadata (path-ancestors "FOLDER"))
+(deny file-write-create (prefix "/cores/"))

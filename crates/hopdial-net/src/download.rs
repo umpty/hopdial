@@ -48,8 +48,19 @@ impl Web {
         &self,
         what: &Download,
         into: &mut (dyn Write + Send),
-        mut progress: impl FnMut(u64) + Send,
+        progress: impl FnMut(u64) + Send,
     ) -> Result<u64, DownloadError> {
+        let (length, _) = self.download_noting(what, into, progress).await?;
+        Ok(length)
+    }
+
+    /// The same, and says whether the answer came from the network at home.
+    pub async fn download_noting(
+        &self,
+        what: &Download,
+        into: &mut (dyn Write + Send),
+        mut progress: impl FnMut(u64) + Send,
+    ) -> Result<(u64, bool), DownloadError> {
         let origin = what.address.origin();
         let stop = self.turn(&origin, what.is_patient).await;
         let result = tokio::select! {
@@ -67,7 +78,7 @@ impl Web {
         what: &Download,
         into: &mut (dyn Write + Send),
         progress: &mut (dyn FnMut(u64) + Send),
-    ) -> Result<u64, DownloadError> {
+    ) -> Result<(u64, bool), DownloadError> {
         let ask = Ask {
             address: &what.address,
             headers: what.headers.as_deref(),
@@ -75,7 +86,7 @@ impl Web {
             reach: what.reach,
             is_stream: false,
         };
-        let (mut response, _) = self.get(&ask).await.map_err(DownloadError::Fault)?;
+        let (mut response, _, is_home) = self.get(&ask).await.map_err(DownloadError::Fault)?;
         if response
             .content_length()
             .is_some_and(|length| length > what.largest)
@@ -105,6 +116,6 @@ impl Web {
             into.write_all(&piece).map_err(DownloadError::Storage)?;
             progress(length);
         }
-        Ok(length)
+        Ok((length, is_home))
     }
 }

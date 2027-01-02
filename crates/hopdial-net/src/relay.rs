@@ -450,6 +450,7 @@ impl Inner {
                 is_stream: true,
             })
             .await
+            .map(|(response, place, _)| (response, place))
     }
 
     /// Opens the stream. A provider can count the last connection for a moment after it was closed, so a refusal is

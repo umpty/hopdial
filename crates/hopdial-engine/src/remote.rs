@@ -438,6 +438,14 @@ impl Remote {
         lock(&self.shared.hub.failure).clone()
     }
 
+    /// What the decoder could do of what it may never do, for the tests.
+    #[cfg(debug_assertions)]
+    #[doc(hidden)]
+    pub fn attempts(&self, name: &str) -> Option<Vec<bool>> {
+        let reply = self.link().ask(&[b"attempts", name.as_bytes()])?;
+        Some(reply.iter().map(|word| word == b"1").collect())
+    }
+
     /// The number of the process of the decoder.
     pub fn process(&self) -> u32 {
         lock(&self.link().child).id()

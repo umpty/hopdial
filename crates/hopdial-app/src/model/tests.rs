@@ -565,7 +565,40 @@ fn a_list_of_the_internet_does_not_lead_home() {
         |address: &str| loader.reach(&hopdial_core::address::Address::new(address).unwrap());
     assert_eq!(reach("http://192.168.1.1/reboot"), Reach::Internet);
     assert_eq!(reach("http://other.example/1.ts"), Reach::Internet);
-    assert_eq!(reach("http://tv.example/1.ts"), Reach::Anywhere);
+    // The name of the list itself may lead elsewhere by the next question.
+    assert_eq!(reach("http://tv.example/1.ts"), Reach::Internet);
+    // Only a name that answered from home leads there, and only to itself.
+    for (is_home, own) in [(false, Reach::Internet), (true, Reach::Anywhere)] {
+        let mut source = source.clone();
+        source.is_home = Some(is_home);
+        let loader = model.loader(&source);
+        let reach =
+            |address: &str| loader.reach(&hopdial_core::address::Address::new(address).unwrap());
+        assert_eq!(reach("http://tv.example/1.ts"), own);
+        assert_eq!(reach("http://192.168.1.1/reboot"), Reach::Internet);
+        assert_eq!(reach("http://other.example/1.ts"), Reach::Internet);
+    }
+}
+
+#[test]
+fn a_list_remembers_that_it_answered_from_home() {
+    let mut stand = Stand::new();
+    stand.add_list();
+    assert_eq!(stand.model.state.sources[0].is_home, Some(true));
+    stand.restart();
+    assert_eq!(stand.model.state.sources[0].is_home, Some(true));
+}
+
+#[test]
+fn a_list_added_twice_is_there_once() {
+    let mut stand = Stand::new();
+    stand.add_list();
+    let address = stand.lab.address("/tv.m3u");
+    stand
+        .model
+        .add("Again", place(&address).expect("the test is set up right"));
+    assert_eq!(stand.model.state.sources.len(), 1);
+    assert_eq!(stand.model.shelves.len(), 1);
 }
 
 #[test]
