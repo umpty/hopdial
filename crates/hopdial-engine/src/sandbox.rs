@@ -34,6 +34,34 @@ pub(crate) fn end_quietly_on_faults() {
     }
 }
 
+/// Tries what a decoder may never do, and says what went through: writing a file among the temporary ones, writing one
+/// where crash dumps go, starting a copy of itself, and starting another program. Only in builds for tests.
+#[cfg(debug_assertions)]
+pub(crate) fn attempts(name: &str) -> [bool; 4] {
+    let writes = |path: std::path::PathBuf| {
+        let is_made = std::fs::write(&path, b"x").is_ok();
+        let _ = std::fs::remove_file(path);
+        is_made
+    };
+    // SAFETY: the child does nothing but end itself, which is allowed after a fork of a program with threads.
+    let forks = unsafe {
+        match libc::fork() {
+            0 => libc::_exit(0),
+            -1 => false,
+            child => {
+                libc::waitpid(child, std::ptr::null_mut(), 0);
+                true
+            }
+        }
+    };
+    [
+        writes(std::env::temp_dir().join(name)),
+        writes(std::path::Path::new("/cores").join(name)),
+        forks,
+        std::process::Command::new("/usr/bin/true").status().is_ok(),
+    ]
+}
+
 /// Restricts this process for good. It may then read nothing of the person's files, write nothing, start no process, and
 /// call no address except the relay on this machine, at `port`.
 #[cfg(target_os = "macos")]

@@ -160,6 +160,23 @@ fn reads_no_file_and_calls_no_other_address() {
     std::fs::remove_dir_all(folder).expect("the test is set up right");
 }
 
+#[cfg(all(target_os = "macos", debug_assertions))]
+#[test]
+fn writes_nothing_and_starts_nothing() {
+    let net = net();
+    let attempts = |is_sandboxed| {
+        let remote =
+            Remote::start(settings(&net, is_sandboxed), || ()).expect("the test is set up right");
+        remote
+            .attempts(&format!("hopdial-attempt-{}", std::process::id()))
+            .expect("the decoder answers")
+    };
+    let free = attempts(false);
+    // Where crash dumps go, only an administrator may write, so that one says something only for who is one.
+    assert!(free[0] && free[2] && free[3], "{free:?}");
+    assert_eq!(attempts(true), [false; 4], "without the sandbox: {free:?}");
+}
+
 #[test]
 fn comes_back_when_the_decoder_is_killed() {
     let (lab, net) = (Lab::new(), net());

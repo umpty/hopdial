@@ -147,16 +147,18 @@ impl Web {
         &self.limits
     }
 
-    /// Asks for something and follows redirects. Gives the answer when it is a success, and where it came from.
-    pub(crate) async fn get(&self, ask: &Ask<'_>) -> Result<(Response, Address), Fault> {
+    /// Asks for something and follows redirects. Gives the answer when it is a success, where it came from, and whether
+    /// the first answer came from the network at home.
+    pub(crate) async fn get(&self, ask: &Ask<'_>) -> Result<(Response, Address, bool), Fault> {
         tokio::time::timeout(self.limits.head, self.follow(ask))
             .await
             .unwrap_or(Err(Fault::Silent))
     }
 
-    async fn follow(&self, ask: &Ask<'_>) -> Result<(Response, Address), Fault> {
+    async fn follow(&self, ask: &Ask<'_>) -> Result<(Response, Address, bool), Fault> {
         let mut address = ask.address.clone();
         let mut reach = ask.reach;
+        let mut first_is_home = None;
         for _ in 0..=MOST_REDIRECTS {
             if reach == Reach::Internet && address.is_written_as_local() {
                 return Err(Fault::Local);
@@ -183,11 +185,12 @@ impl Web {
                 }
             }
             let response = request.send().await.map_err(|error| fault(&error))?;
-            if !response
+            let is_home = response
                 .remote_addr()
                 .is_some_and(|remote| is_local(remote.ip()))
-                && !address.is_written_as_local()
-            {
+                || address.is_written_as_local();
+            let is_first_home = *first_is_home.get_or_insert(is_home);
+            if !is_home {
                 reach = Reach::Internet;
             }
             let status = response.status();
@@ -204,7 +207,7 @@ impl Web {
             if !status.is_success() {
                 return Err(Fault::from_status(status.as_u16()));
             }
-            return Ok((response, address));
+            return Ok((response, address, is_first_home));
         }
         Err(Fault::Unreachable)
     }

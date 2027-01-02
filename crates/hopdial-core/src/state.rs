@@ -44,6 +44,9 @@ pub struct Source {
     /// Minutes that its guide is off.
     #[serde(default)]
     pub shift: i16,
+    /// Whether the first answer for the list came from the network at home. Not known before there was one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_home: Option<bool>,
 }
 
 /// One entry of one source. It stays the same when the provider changes the address.
@@ -159,8 +162,11 @@ impl State {
         serde_json::to_vec_pretty(self)
     }
 
-    /// Adds a list and gives its number.
+    /// Adds a list and gives its number. A list that is there already is not added again.
     pub fn add(&mut self, name: &str, place: Place) -> u32 {
+        if let Some(source) = self.sources.iter().find(|source| source.place == place) {
+            return source.number;
+        }
         let number = self.next;
         self.next += 1;
         self.sources.push(Source {
@@ -169,6 +175,7 @@ impl State {
             place,
             guide: None,
             shift: 0,
+            is_home: None,
         });
         number
     }

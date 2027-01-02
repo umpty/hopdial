@@ -325,6 +325,16 @@ impl Model {
 
     /// Adds a list and loads it.
     pub(crate) fn add(&mut self, name: &str, place: Place) {
+        if let Some(source) = self
+            .state
+            .sources
+            .iter()
+            .find(|source| source.place == place)
+        {
+            // It is there already, so it is asked again.
+            self.refresh(source.number);
+            return;
+        }
         let name = text::name(name);
         let name = if name.is_empty() {
             suggest(&place)
@@ -1195,6 +1205,15 @@ impl Model {
                         } else {
                             Progress::Ready
                         };
+                        if let Some(is_home) = loaded.is_home
+                            && let Some(source) =
+                                self.state.sources.iter_mut().find(|source| {
+                                    source.number == number && source.is_home.is_none()
+                                })
+                        {
+                            source.is_home = Some(is_home);
+                            self.is_changed = true;
+                        }
                         let is_first = shelf.loaded.is_none();
                         let is_new = !loaded.is_old;
                         shelf.loaded = Some(Arc::new(loaded));

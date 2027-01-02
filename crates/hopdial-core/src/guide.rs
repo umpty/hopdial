@@ -78,6 +78,8 @@ pub struct GuideWriter<'wanted, W> {
     channels: Vec<Channel>,
     places: HashMap<String, Option<u32>>,
     count: usize,
+    /// The most programmes that are kept.
+    most: usize,
 }
 
 #[derive(Debug, Default)]
@@ -99,6 +101,7 @@ impl<'wanted, W: Write + Seek> GuideWriter<'wanted, W> {
             channels: Vec::new(),
             places: HashMap::new(),
             count: 0,
+            most: MOST_PROGRAMMES,
         })
     }
 
@@ -145,7 +148,7 @@ impl<'wanted, W: Write + Seek> GuideWriter<'wanted, W> {
     fn programme(&mut self, programme: &Programme) -> io::Result<()> {
         let is_in_time = programme.stop.unwrap_or(programme.start) >= self.wanted.from
             && programme.start <= self.wanted.until;
-        if !is_in_time || self.count >= MOST_PROGRAMMES {
+        if !is_in_time || self.count >= self.most {
             return Ok(());
         }
         let (Ok(start), Some(channel)) = (
@@ -450,6 +453,26 @@ mod tests {
             writer.take(item).unwrap();
         }
         writer.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn keeps_no_more_programmes_than_the_most() {
+        let wanted = Wanted {
+            guides: ["one".to_owned()].into(),
+            names: [].into(),
+            from: 0,
+            until: 90_000,
+        };
+        let mut writer = GuideWriter::new(Cursor::new(Vec::new()), &wanted).unwrap();
+        assert_eq!(writer.most, 5_000_000);
+        writer.most = 3;
+        for start in 1..10 {
+            writer
+                .take(programme("one", start * 100, None, "Again"))
+                .unwrap();
+        }
+        let guide = Guide::open(Cursor::new(writer.finish().unwrap().into_inner())).unwrap();
+        assert_eq!(guide.len(), 3);
     }
 
     #[test]

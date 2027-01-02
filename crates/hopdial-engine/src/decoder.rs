@@ -141,6 +141,12 @@ fn answer(player: &Player, out: &Out, state: &State, signal: &Signal, message: &
     let words: Vec<&[u8]> = message.iter().map(Vec::as_slice).collect();
     match words.as_slice() {
         [b"ping", id] => out.say(&[b"reply", id, b"ok"]),
+        #[cfg(debug_assertions)]
+        [b"attempts", id, name] => {
+            let done =
+                sandbox::attempts(&text(name)).map(|is_done| if is_done { b"1" } else { b"0" });
+            out.say(&[b"reply", id, done[0], done[1], done[2], done[3]]);
+        }
         [b"get", id, name] => {
             let value = player.get(&text(name));
             out.say(&[b"reply", id, &value_word(value)]);
