@@ -316,7 +316,7 @@ mod tests {
         for plain in [
             "AC/DC Live",
             "News 24/7",
-            "20.00/21.00 Journaal",
+            "20.00/21.00 News",
             "a.m./p.m. Show",
             "100% Hits",
             "E=mc2",
