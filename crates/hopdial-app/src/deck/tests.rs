@@ -242,6 +242,12 @@ fn breaks_do_not_move_the_picture_away_from_live(mut set: Set) {
     // A smaller limit than the real one, because that takes a minute to reach.
     assert_eq!(set.engine.player.number("cache-secs"), Some(30.0));
     set.engine.set("cache-secs", "3");
+    // What came before the smaller limit has to be played first. A limit that does not hold never gets there.
+    set.until("the smaller limit holds", |engine| {
+        engine.news();
+        let ahead = engine.status().ahead;
+        ahead > 0.0 && ahead < 4.0
+    });
     let start = Instant::now();
     let mut most: f64 = 0.0;
     set.until("it broke off many times", |engine| {

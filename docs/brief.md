@@ -82,5 +82,3 @@ In [architecture.md](architecture.md#threats).
 - 50,000 channels and 300 MB of guide stay inside the budgets.
 - A stream with a thousand breaks plays in the same memory.
 - Media keys pause and go on on all three systems, pressed by a program.
-
-What only a real device can show is not part of this: decoding and drawing on many video cards, headsets, and an evening in front of it.

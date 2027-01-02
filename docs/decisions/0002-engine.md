@@ -13,7 +13,7 @@ A player for television has to read MPEG-TS over HTTP, HLS, and every common fil
 | libVLC | Yes | Yes | LGPL 2.1 or later, many plugins GPL | Pictures reach another program through a copy in memory, or OpenGL without decoding on the chip on macOS |
 | libmpv | Yes, through FFmpeg | Yes | LGPL 2.1 or later with `-Dgpl=false` | The connections, see [0004](0004-connections.md) |
 
-What stands here of libVLC and of the systems comes from their documentation and was not tried.
+What stands here of libVLC and of the systems comes from their documentation.
 
 FFmpeg 9.0.3 was built for ARM64 under the LGPL to look at this: 3.5 minutes with four jobs, 21 MB of static libraries.
 
@@ -31,4 +31,4 @@ Because LGPL software is shipped with it, hopdial itself is under the LGPL 2.1 o
 
 - Anybody can put another build of libmpv in the place of ours, which the licence asks for and which costs nothing here.
 - On macOS the engine runs in a process of its own with its rights taken away, and draws with the processor into shared memory, at most 2.3 million pixels a picture. Elsewhere it runs in the process of the program, and a fault in a decoder ends the program. What reaches it is limited, see the threats in [architecture.md](../architecture.md#threats).
-- On Linux the version of the engine is the one of the distribution, so what works can differ. The tests run against the one of Ubuntu 24.04, mpv 0.37, which is the oldest that is supported. That of Debian 13, mpv 0.40, was tried by hand.
+- On Linux the version of the engine is the one of the distribution, so what works can differ. The oldest that is supported is mpv 0.37, that of Ubuntu 24.04.

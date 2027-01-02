@@ -198,16 +198,30 @@ check "$(is alive)" "a list is added by the keyboard"
 shot added
 key $Escape
 
+key $Escape
+key 115
+key $Return
+wait_title "Channel 1" 20
+sleep 8
+# Hundredths of a second that the decoder spends in ten seconds. The window keeps drawing that it waits, so it does not count.
+decoding() {
+  local before after
+  before=$(ps -o time= -p "$(decoder)" | awk -F: '{ printf "%d", ($1 * 60 + $2) * 100 }')
+  sleep 10
+  after=$(ps -o time= -p "$(decoder)" | awk -F: '{ printf "%d", ($1 * 60 + $2) * 100 }')
+  echo $((after - before))
+}
+before=$(decoding)
 kill -STOP "$provider"
 sleep 25
+stalled=$(decoding)
 shot lost
 kill -CONT "$provider"
-sleep 3
-for _ in $(seq 1 3); do key 125; done
-key $Return
-sleep 15
-shot back
-check "$(is alive)" "the program lives through a provider that hangs"
+sleep 25
+after=$(decoding)
+look back
+echo "hundredths of a second the decoder spent in ten: before the loss $before, without the provider $stalled, after it is back $after"
+[ $((stalled * 2)) -lt "$before" ] && [ $((after * 2)) -gt "$before" ] && [ "$(picture back)" = ok ] && check ok "playing goes on by itself after a lost connection" || check no "playing goes on by itself after a lost connection"
 
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
 sleep 4
