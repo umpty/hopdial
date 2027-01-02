@@ -203,17 +203,24 @@ key 115
 key $Return
 wait_title "Channel 1" 20
 sleep 8
-decoder_id=$(decoder)
-before=$(busy)
+# Hundredths of a second that the decoder spends in ten seconds. The window keeps drawing that it waits, so it does not count.
+decoding() {
+  local before after
+  before=$(ps -o time= -p "$(decoder)" | awk -F: '{ printf "%d", ($1 * 60 + $2) * 100 }')
+  sleep 10
+  after=$(ps -o time= -p "$(decoder)" | awk -F: '{ printf "%d", ($1 * 60 + $2) * 100 }')
+  echo $((after - before))
+}
+before=$(decoding)
 kill -STOP "$provider"
 sleep 25
-stalled=$(busy)
+stalled=$(decoding)
 shot lost
 kill -CONT "$provider"
 sleep 25
-after=$(busy)
+after=$(decoding)
 look back
-echo "seconds of the processor in ten: before the loss $before, without the provider $stalled, after it is back $after"
+echo "hundredths of a second the decoder spent in ten: before the loss $before, without the provider $stalled, after it is back $after"
 [ $((stalled * 2)) -lt "$before" ] && [ $((after * 2)) -gt "$before" ] && [ "$(picture back)" = ok ] && check ok "playing goes on by itself after a lost connection" || check no "playing goes on by itself after a lost connection"
 
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
